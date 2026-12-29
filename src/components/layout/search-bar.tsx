@@ -1,7 +1,10 @@
 import { Search, X } from 'lucide-react-native';
 import { useMemo } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
+import { getDropdownEntering, getFadeExiting } from '@/animations/presets';
+import { useReducedMotionPreference } from '@/animations/tokens';
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
@@ -16,6 +19,7 @@ export function SearchBar() {
   const searchQuery = useAtlasStore((s) => s.searchQuery);
   const setSearchQuery = useAtlasStore((s) => s.setSearchQuery);
   const selectState = useAtlasStore((s) => s.selectState);
+  const reducedMotion = useReducedMotionPreference();
 
   const normalized = normalizeText(searchQuery);
 
@@ -59,34 +63,40 @@ export function SearchBar() {
       </SurfacePanel>
 
       {normalized.length > 0 && (
-        <SurfacePanel style={styles.dropdown}>
-          {results.length === 0 ? (
-            <Text style={styles.empty}>Nenhum estado ou capital encontrado.</Text>
-          ) : (
-            <ScrollView keyboardShouldPersistTaps="handled" style={styles.list}>
-              {results.map((item) => (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  onPress={() => handleSelect(item.id)}
-                  style={({ pressed }) => [styles.resultRow, pressed && styles.resultPressed]}
-                >
-                  <Image
-                    source={BRAZIL_STATE_FLAGS[item.id]}
-                    style={styles.flagThumb}
-                    resizeMode="cover"
-                  />
-                  <View style={styles.resultMeta}>
-                    <Text style={styles.resultName}>
-                      {item.name} <Text style={styles.resultAbbr}>({item.abbreviation})</Text>
-                    </Text>
-                    <Text style={styles.resultSub}>Capital: {item.capital}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-        </SurfacePanel>
+        <Animated.View
+          entering={getDropdownEntering(reducedMotion)}
+          exiting={getFadeExiting(reducedMotion)}
+          style={styles.dropdownWrap}
+        >
+          <SurfacePanel style={styles.dropdown}>
+            {results.length === 0 ? (
+              <Text style={styles.empty}>Nenhum estado ou capital encontrado.</Text>
+            ) : (
+              <ScrollView keyboardShouldPersistTaps="handled" style={styles.list}>
+                {results.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    onPress={() => handleSelect(item.id)}
+                    style={({ pressed }) => [styles.resultRow, pressed && styles.resultPressed]}
+                  >
+                    <Image
+                      source={BRAZIL_STATE_FLAGS[item.id]}
+                      style={styles.flagThumb}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.resultMeta}>
+                      <Text style={styles.resultName}>
+                        {item.name} <Text style={styles.resultAbbr}>({item.abbreviation})</Text>
+                      </Text>
+                      <Text style={styles.resultSub}>Capital: {item.capital}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </SurfacePanel>
+        </Animated.View>
       )}
     </View>
   );
@@ -112,11 +122,13 @@ const styles = StyleSheet.create({
     color: Palette.text.primary,
     paddingVertical: 0,
   },
-  dropdown: {
+  dropdownWrap: {
     position: 'absolute',
     top: 46,
     left: 0,
     right: 0,
+  },
+  dropdown: {
     paddingVertical: Spacing.xs,
     maxHeight: 280,
     overflow: 'hidden',

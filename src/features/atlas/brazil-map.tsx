@@ -1,6 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, {
   ClipPath,
   Defs,
@@ -12,6 +18,8 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 
+import { getFadeExiting, getTooltipEntering } from '@/animations/presets';
+import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import {
   BRAZIL_VIEWBOX,
@@ -52,6 +60,49 @@ export function BrazilMap() {
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
   const setCamera = useAtlasStore((s) => s.setCamera);
   const zoomBy = useAtlasStore((s) => s.zoomBy);
+
+  const reducedMotion = useReducedMotionPreference();
+
+  // Motion de entrada do mapa e câmera interpolada (nunca bloqueia gestos)
+  const entranceOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const entranceScale = useSharedValue(reducedMotion ? 1 : 0.96);
+  const camX = useSharedValue(camera.translateX);
+  const camY = useSharedValue(camera.translateY);
+  const camScale = useSharedValue(camera.scale);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      entranceOpacity.value = 1;
+      entranceScale.value = 1;
+      return;
+    }
+    entranceOpacity.value = withTiming(1, {
+      duration: MotionTokens.duration.slow,
+      easing: MotionTokens.easing.emphasized,
+    });
+    entranceScale.value = withSpring(1, MotionTokens.spring.camera);
+  }, [entranceOpacity, entranceScale, reducedMotion]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      camX.value = camera.translateX;
+      camY.value = camera.translateY;
+      camScale.value = camera.scale;
+      return;
+    }
+    camX.value = withSpring(camera.translateX, MotionTokens.spring.camera);
+    camY.value = withSpring(camera.translateY, MotionTokens.spring.camera);
+    camScale.value = withSpring(camera.scale, MotionTokens.spring.camera);
+  }, [camScale, camX, camY, camera.scale, camera.translateX, camera.translateY, reducedMotion]);
+
+  const animatedCanvasStyle = useAnimatedStyle(() => ({
+    opacity: entranceOpacity.value,
+    transform: [
+      { translateX: camX.value },
+      { translateY: camY.value },
+      { scale: camScale.value * entranceScale.value },
+    ],
+  }));
 
   const selectedTerritory = useMemo(
     () => territories.find((t) => t.id === selectedStateId) ?? null,
@@ -95,18 +146,7 @@ export function BrazilMap() {
   return (
     <View style={styles.container} {...webWheelProps}>
       <GestureDetector gesture={composedGesture}>
-        <View
-          style={[
-            styles.canvas,
-            {
-              transform: [
-                { translateX: camera.translateX },
-                { translateY: camera.translateY },
-                { scale: camera.scale },
-              ],
-            },
-          ]}
-        >
+        <Animated.View style={[styles.canvas, animatedCanvasStyle]}>
           <Svg
             width="100%"
             height="100%"
@@ -274,17 +314,22 @@ export function BrazilMap() {
               })}
             </G>
           </Svg>
-        </View>
+        </Animated.View>
       </GestureDetector>
 
       {/* Identificação discreta no hover */}
       {hoveredTerritory && hoveredTerritory.id !== selectedStateId && (
-        <View style={styles.tooltip} pointerEvents="none">
+        <Animated.View
+          entering={getTooltipEntering(reducedMotion)}
+          exiting={getFadeExiting(reducedMotion)}
+          style={styles.tooltip}
+          pointerEvents="none"
+        >
           <Text style={styles.tooltipText}>
             {hoveredTerritory.meta.name} ({hoveredTerritory.meta.abbreviation})
           </Text>
           <Text style={styles.tooltipSub}>{hoveredTerritory.meta.regionId.toUpperCase()}</Text>
-        </View>
+        </Animated.View>
       )}
     </View>
   );

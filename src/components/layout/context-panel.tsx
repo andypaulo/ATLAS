@@ -1,6 +1,9 @@
 import { ArrowLeft, Landmark, MapPin, Sparkles, Users, X } from 'lucide-react-native';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
+import { getFadeExiting, getPanelEntering, getStaggeredItemEntering } from '@/animations/presets';
+import { useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_REGIONS } from '@/data/regions/brazil-regions';
@@ -20,6 +23,7 @@ export function ContextPanel() {
   const historyLength = useAtlasStore((s) => s.history.length);
   const selectState = useAtlasStore((s) => s.selectState);
   const goBack = useAtlasStore((s) => s.goBack);
+  const reducedMotion = useReducedMotionPreference();
 
   if (!selectedStateId) return null;
   const state = BRAZIL_STATES[selectedStateId];
@@ -29,7 +33,13 @@ export function ContextPanel() {
   const flagSource = BRAZIL_STATE_FLAGS[state.id];
 
   return (
-    <SurfacePanel style={styles.panel}>
+    <Animated.View
+      key={state.id}
+      entering={getPanelEntering(reducedMotion)}
+      exiting={getFadeExiting(reducedMotion)}
+      style={styles.animatedWrap}
+    >
+      <SurfacePanel style={styles.panel}>
       {/* Cabeçalho fixo do painel */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
@@ -70,20 +80,31 @@ export function ContextPanel() {
         showsVerticalScrollIndicator={false}
       >
         {/* Bandeira oficial + Mini mapa de localização */}
-        <View style={styles.visualRow}>
+        <Animated.View
+          entering={getStaggeredItemEntering(0, reducedMotion)}
+          style={styles.visualRow}
+        >
           {flagSource && (
             <View style={styles.flagFrame}>
               <Image source={flagSource} style={styles.flagImage} resizeMode="cover" />
             </View>
           )}
           <MiniLocatorMap selectedId={state.id} regionId={state.regionId} />
-        </View>
+        </Animated.View>
 
         {/* Apresentação */}
-        <Text style={styles.description}>{state.description}</Text>
+        <Animated.Text
+          entering={getStaggeredItemEntering(1, reducedMotion)}
+          style={styles.description}
+        >
+          {state.description}
+        </Animated.Text>
 
         {/* Indicadores geográficos (tabular-nums) */}
-        <View style={styles.statsGrid}>
+        <Animated.View
+          entering={getStaggeredItemEntering(2, reducedMotion)}
+          style={styles.statsGrid}
+        >
           <View style={styles.statCard}>
             <View style={styles.statLabelRow}>
               <MapPin size={12} color={Palette.accent.primary} />
@@ -113,7 +134,7 @@ export function ContextPanel() {
               {formatDensity(state.population.value, state.area)}
             </Text>
           </View>
-        </View>
+        </Animated.View>
 
         <View style={styles.metaRow}>
           <Text style={styles.metaLabel}>Gentílico:</Text>
@@ -150,14 +171,19 @@ export function ContextPanel() {
           Fonte: IBGE — Censo Demográfico {state.population.referenceYear} e Malhas Territoriais
         </Text>
       </ScrollView>
-    </SurfacePanel>
+      </SurfacePanel>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: {
+  animatedWrap: {
     width: '100%',
     maxWidth: 368,
+    maxHeight: '100%',
+  },
+  panel: {
+    width: '100%',
     maxHeight: '100%',
     padding: Spacing.lg,
     gap: Spacing.md,
