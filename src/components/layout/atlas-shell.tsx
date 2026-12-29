@@ -73,6 +73,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
+    zIndex: 30,
   },
   headerWrap: {
     flexShrink: 0,
