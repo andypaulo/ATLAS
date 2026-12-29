@@ -1,122 +1,291 @@
 import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Svg, { Ellipse, G, Path, Rect, Text as SvgText } from 'react-native-svg';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Svg, {
+  ClipPath,
+  Defs,
+  Ellipse,
+  G,
+  Path,
+  Rect,
+  Image as SvgImage,
+  Text as SvgText,
+} from 'react-native-svg';
 
+import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import {
   BRAZIL_VIEWBOX,
   getProjectedBrazilStates,
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
 import { useAtlasStore } from '@/stores/useAtlasStore';
-import { Palette } from '@/styles/tokens';
+import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
 
-/** Rótulos de capitais/estados muito pequenos recebem deslocamento ou fonte menor. */
+/** Rótulos de estados com área reduzida usam fonte menor para evitar sobreposição. */
 const SMALL_LABEL_IDS = new Set(['53', '28', '27', '24', '25', '33', '32']);
 
-function getTerritoryFill(territory: ProjectedTerritory, isSelected: boolean): string {
+function getTerritoryFill(
+  territory: ProjectedTerritory,
+  isHovered: boolean,
+  isRegionFocused: boolean,
+): string {
   const regionPalette = Palette.regions[territory.meta.regionId];
-  return isSelected ? regionPalette.hover : regionPalette.fill;
+  return isHovered || isRegionFocused ? regionPalette.hover : regionPalette.fill;
 }
 
 /**
- * Motor cartográfico do Brasil (Fase 2).
- * Renderiza os 27 territórios oficiais do IBGE como paths SVG independentes
- * sobre fundo oceânico batimétrico claro.
+ * Motor cartográfico interativo do Brasil (Fase 3).
+ * - DEFAULT: cor cartográfica regional limpa + borda branca nítida.
+ * - HOVER: realce imediato + identificação discreta.
+ * - SELECTED: bandeira oficial recortada no formato exato do território via ClipPath.
+ * - Zoom & Pan fluidos via Gestures + wheel (web), sem bloquear seleção por toque/clique.
  */
 export function BrazilMap() {
   const territories = useMemo(() => getProjectedBrazilStates(), []);
+
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
+  const activeRegionId = useAtlasStore((s) => s.activeRegionId);
+  const camera = useAtlasStore((s) => s.camera);
+
   const selectState = useAtlasStore((s) => s.selectState);
+  const setHoveredState = useAtlasStore((s) => s.setHoveredState);
+  const setCamera = useAtlasStore((s) => s.setCamera);
+  const zoomBy = useAtlasStore((s) => s.zoomBy);
+
+  const selectedTerritory = useMemo(
+    () => territories.find((t) => t.id === selectedStateId) ?? null,
+    [territories, selectedStateId],
+  );
+
+  const hoveredTerritory = useMemo(
+    () => territories.find((t) => t.id === hoveredStateId) ?? null,
+    [territories, hoveredStateId],
+  );
+
+  const composedGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .minDistance(6)
+      .onChange((event) => {
+        const current = useAtlasStore.getState().camera;
+        setCamera({
+          translateX: current.translateX + event.changeX,
+          translateY: current.translateY + event.changeY,
+        });
+      });
+
+    const pinch = Gesture.Pinch().onChange((event) => {
+      const current = useAtlasStore.getState().camera;
+      setCamera({ scale: current.scale * event.scaleChange });
+    });
+
+    return Gesture.Simultaneous(pan, pinch);
+  }, [setCamera]);
+
+  const webWheelProps =
+    Platform.OS === 'web'
+      ? ({
+          onWheel: (e: { deltaY: number; preventDefault?: () => void }) => {
+            e.preventDefault?.();
+            zoomBy(e.deltaY < 0 ? 1.12 : 0.89);
+          },
+        } as Record<string, unknown>)
+      : {};
 
   return (
-    <View style={styles.container}>
-      <Svg
-        width="100%"
-        height="100%"
-        viewBox={`0 0 ${BRAZIL_VIEWBOX.width} ${BRAZIL_VIEWBOX.height}`}
-        preserveAspectRatio="xMidYMid meet"
-        accessibilityLabel="Mapa interativo do Brasil com 27 unidades federativas"
-      >
-        {/* Oceano batimétrico suave (inspirado na referência editorial) */}
-        <Rect
-          x={0}
-          y={0}
-          width={BRAZIL_VIEWBOX.width}
-          height={BRAZIL_VIEWBOX.height}
-          fill={Palette.ocean.base}
-        />
-        <Ellipse cx={610} cy={430} rx={420} ry={340} fill={Palette.ocean.shelf} opacity={0.45} />
-        <Ellipse cx={770} cy={520} rx={280} ry={220} fill={Palette.ocean.deep} opacity={0.35} />
-        <Ellipse cx={240} cy={690} rx={220} ry={120} fill={Palette.ocean.shelf} opacity={0.35} />
-
-        {/* Rótulo oceânico */}
-        <SvgText
-          x={745}
-          y={590}
-          fill={Palette.ocean.label}
-          fontSize={16}
-          fontWeight="600"
-          letterSpacing={4}
-          textAnchor="middle"
-          opacity={0.75}
+    <View style={styles.container} {...webWheelProps}>
+      <GestureDetector gesture={composedGesture}>
+        <View
+          style={[
+            styles.canvas,
+            {
+              transform: [
+                { translateX: camera.translateX },
+                { translateY: camera.translateY },
+                { scale: camera.scale },
+              ],
+            },
+          ]}
         >
-          OCEANO
-        </SvgText>
-        <SvgText
-          x={745}
-          y={612}
-          fill={Palette.ocean.label}
-          fontSize={16}
-          fontWeight="600"
-          letterSpacing={4}
-          textAnchor="middle"
-          opacity={0.75}
-        >
-          ATLÂNTICO
-        </SvgText>
+          <Svg
+            width="100%"
+            height="100%"
+            viewBox={`0 0 ${BRAZIL_VIEWBOX.width} ${BRAZIL_VIEWBOX.height}`}
+            preserveAspectRatio="xMidYMid meet"
+            accessibilityLabel="Mapa interativo do Brasil com 27 unidades federativas"
+          >
+            <Defs>
+              {selectedTerritory && (
+                <ClipPath id="selected-flag-clip">
+                  <Path d={selectedTerritory.d} />
+                </ClipPath>
+              )}
+            </Defs>
 
-        {/* 27 territórios independentes */}
-        <G>
-          {territories.map((territory) => {
-            const isSelected = selectedStateId === territory.id;
-            return (
-              <Path
-                key={territory.id}
-                d={territory.d}
-                fill={getTerritoryFill(territory, isSelected)}
-                stroke={isSelected ? Palette.territory.borderSelected : Palette.territory.border}
-                strokeWidth={isSelected ? 2 : 1.5}
-                strokeLinejoin="round"
-                onPress={() => selectState(territory.id)}
-              />
-            );
-          })}
-        </G>
+            {/* Oceano batimétrico suave */}
+            <Rect
+              x={0}
+              y={0}
+              width={BRAZIL_VIEWBOX.width}
+              height={BRAZIL_VIEWBOX.height}
+              fill={Palette.ocean.base}
+            />
+            <Ellipse cx={610} cy={430} rx={420} ry={340} fill={Palette.ocean.shelf} opacity={0.45} />
+            <Ellipse cx={770} cy={520} rx={280} ry={220} fill={Palette.ocean.deep} opacity={0.35} />
+            <Ellipse cx={240} cy={690} rx={220} ry={120} fill={Palette.ocean.shelf} opacity={0.35} />
 
-        {/* Siglas das UFs posicionadas nos centróides projetados */}
-        <G pointerEvents="none">
-          {territories.map((territory) => {
-            const [cx, cy] = territory.centroid;
-            const isSmall = SMALL_LABEL_IDS.has(territory.id);
-            const isSelected = selectedStateId === territory.id;
-
-            return (
+            {/* Rótulo oceânico */}
+            <G pointerEvents="none">
               <SvgText
-                key={`label-${territory.id}`}
-                x={cx}
-                y={cy + 3.5}
-                fill={isSelected ? Palette.text.primary : Palette.text.secondary}
-                fontSize={isSmall ? 8.5 : 11}
-                fontWeight={isSelected ? '700' : '600'}
+                x={745}
+                y={590}
+                fill={Palette.ocean.label}
+                fontSize={16}
+                fontWeight="600"
+                letterSpacing={4}
                 textAnchor="middle"
-                letterSpacing={0.6}
+                opacity={0.75}
               >
-                {territory.meta.abbreviation}
+                OCEANO
               </SvgText>
-            );
-          })}
-        </G>
-      </Svg>
+              <SvgText
+                x={745}
+                y={612}
+                fill={Palette.ocean.label}
+                fontSize={16}
+                fontWeight="600"
+                letterSpacing={4}
+                textAnchor="middle"
+                opacity={0.75}
+              >
+                ATLÂNTICO
+              </SvgText>
+            </G>
+
+            {/* 27 territórios independentes (DEFAULT / HOVER / filtro regional) */}
+            <G>
+              {territories.map((territory) => {
+                const isHovered = hoveredStateId === territory.id;
+                const isSelected = selectedStateId === territory.id;
+                const isRegionDimmed =
+                  activeRegionId !== null && territory.meta.regionId !== activeRegionId;
+                const isRegionFocused =
+                  activeRegionId !== null && territory.meta.regionId === activeRegionId;
+
+                const hoverProps =
+                  Platform.OS === 'web'
+                    ? ({
+                        onPointerEnter: () => setHoveredState(territory.id),
+                        onPointerLeave: () => setHoveredState(null),
+                      } as Record<string, unknown>)
+                    : {};
+
+                return (
+                  <Path
+                    key={territory.id}
+                    d={territory.d}
+                    fill={getTerritoryFill(territory, isHovered, isRegionFocused)}
+                    fillOpacity={isRegionDimmed && !isSelected ? 0.38 : 1}
+                    stroke={
+                      isHovered && !isSelected
+                        ? Palette.territory.borderHover
+                        : Palette.territory.border
+                    }
+                    strokeWidth={isHovered && !isSelected ? 2 : 1.5}
+                    strokeLinejoin="round"
+                    onPress={() => selectState(territory.id)}
+                    {...hoverProps}
+                  />
+                );
+              })}
+            </G>
+
+            {/* Bandeira oficial recortada no formato exato do território (APENAS SELECTED) */}
+            {selectedTerritory && BRAZIL_STATE_FLAGS[selectedTerritory.id] && (
+              <G pointerEvents="none">
+                <G clipPath="url(#selected-flag-clip)">
+                  <SvgImage
+                    href={BRAZIL_STATE_FLAGS[selectedTerritory.id]}
+                    x={selectedTerritory.bounds.x}
+                    y={selectedTerritory.bounds.y}
+                    width={selectedTerritory.bounds.width}
+                    height={selectedTerritory.bounds.height}
+                    preserveAspectRatio="xMidYMid slice"
+                  />
+                </G>
+                {/* Halo branco + borda de foco nítida sobre a bandeira */}
+                <Path
+                  d={selectedTerritory.d}
+                  fill="none"
+                  stroke={Palette.territory.border}
+                  strokeWidth={3.5}
+                  strokeLinejoin="round"
+                />
+                <Path
+                  d={selectedTerritory.d}
+                  fill="none"
+                  stroke={Palette.territory.borderSelected}
+                  strokeWidth={1.6}
+                  strokeLinejoin="round"
+                />
+              </G>
+            )}
+
+            {/* Siglas das UFs nos centróides projetados */}
+            <G pointerEvents="none">
+              {territories.map((territory) => {
+                const [cx, cy] = territory.centroid;
+                const isSmall = SMALL_LABEL_IDS.has(territory.id);
+                const isSelected = selectedStateId === territory.id;
+                const isRegionDimmed =
+                  activeRegionId !== null && territory.meta.regionId !== activeRegionId;
+
+                return (
+                  <G key={`label-${territory.id}`} opacity={isRegionDimmed && !isSelected ? 0.35 : 1}>
+                    {isSelected && (
+                      <SvgText
+                        x={cx}
+                        y={cy + 3.5}
+                        fill="none"
+                        stroke="#FFFFFF"
+                        strokeWidth={3.5}
+                        strokeLinejoin="round"
+                        fontSize={isSmall ? 9 : 11.5}
+                        fontWeight="800"
+                        textAnchor="middle"
+                        letterSpacing={0.6}
+                      >
+                        {territory.meta.abbreviation}
+                      </SvgText>
+                    )}
+                    <SvgText
+                      x={cx}
+                      y={cy + 3.5}
+                      fill={isSelected ? Palette.text.primary : Palette.text.secondary}
+                      fontSize={isSmall ? (isSelected ? 9 : 8.5) : isSelected ? 11.5 : 11}
+                      fontWeight={isSelected ? '800' : '600'}
+                      textAnchor="middle"
+                      letterSpacing={0.6}
+                    >
+                      {territory.meta.abbreviation}
+                    </SvgText>
+                  </G>
+                );
+              })}
+            </G>
+          </Svg>
+        </View>
+      </GestureDetector>
+
+      {/* Identificação discreta no hover */}
+      {hoveredTerritory && hoveredTerritory.id !== selectedStateId && (
+        <View style={styles.tooltip} pointerEvents="none">
+          <Text style={styles.tooltipText}>
+            {hoveredTerritory.meta.name} ({hoveredTerritory.meta.abbreviation})
+          </Text>
+          <Text style={styles.tooltipSub}>{hoveredTerritory.meta.regionId.toUpperCase()}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -125,5 +294,34 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Palette.ocean.base,
+    overflow: 'hidden',
+  },
+  canvas: {
+    flex: 1,
+  },
+  tooltip: {
+    position: 'absolute',
+    bottom: 72,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  tooltipText: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.xs,
+    fontWeight: '700',
+    color: Palette.text.inverse,
+  },
+  tooltipSub: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    color: '#94A3B8',
   },
 });
