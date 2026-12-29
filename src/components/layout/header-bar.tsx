@@ -1,6 +1,14 @@
 import { ArrowLeft, Compass, Globe2, Moon, MoonStar } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
+import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
@@ -15,12 +23,86 @@ const SCALE_LABELS = {
   planet: 'Planeta',
 } as const;
 
-/** Cabeçalho discreto do ATLAS com logo, escala atual, botão de tema e retorno de histórico. */
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (callback: () => void) => {
+    ready: Promise<void>;
+  };
+};
+
+/** Cabeçalho discreto do ATLAS com logo, escala atual, botão de tema animado e histórico. */
 export function HeaderBar() {
   const scale = useAtlasStore((s) => s.scale);
   const historyLength = useAtlasStore((s) => s.history.length);
   const goBack = useAtlasStore((s) => s.goBack);
   const { palette, isDark, toggleTheme } = useAtlasTheme();
+  const reducedMotion = useReducedMotionPreference();
+
+  const iconRotation = useSharedValue(0);
+  const iconScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      iconRotation.value = 0;
+      iconScale.value = 1;
+      return;
+    }
+    iconRotation.value = isDark ? -32 : 24;
+    iconScale.value = 0.78;
+    iconRotation.value = withTiming(0, {
+      duration: MotionTokens.duration.normal,
+      easing: MotionTokens.easing.emphasized,
+    });
+    iconScale.value = withSpring(1, MotionTokens.spring.panel);
+  }, [iconRotation, iconScale, isDark, reducedMotion]);
+
+  const animatedIconStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${iconRotation.value}deg` }, { scale: iconScale.value }],
+  }));
+
+  const handleToggleTheme = (event: GestureResponderEvent) => {
+    if (Platform.OS !== 'web' || reducedMotion || typeof document === 'undefined') {
+      toggleTheme();
+      return;
+    }
+
+    const doc = document as ViewTransitionDoc;
+    if (typeof doc.startViewTransition !== 'function') {
+      toggleTheme();
+      return;
+    }
+
+    const nativeEvent = event.nativeEvent as { pageX?: number; pageY?: number };
+    const x = nativeEvent.pageX ?? 180;
+    const y = nativeEvent.pageY ?? 36;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    const transition = doc.startViewTransition(() => {
+      toggleTheme();
+    });
+
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 560,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        );
+      })
+      .catch(() => {
+        // Fallback silencioso se o navegador cancelar a view transition
+      });
+  };
 
   return (
     <SurfacePanel style={styles.container}>
@@ -41,7 +123,7 @@ export function HeaderBar() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
-          onPress={toggleTheme}
+          onPress={handleToggleTheme}
           style={({ pressed }) => [
             styles.themeBtn,
             isDark
@@ -53,11 +135,13 @@ export function HeaderBar() {
             pressed && styles.pressed,
           ]}
         >
-          {isDark ? (
-            <MoonStar size={16} color="#FBBF24" fill="#FBBF24" />
-          ) : (
-            <Moon size={16} color={palette.text.secondary} />
-          )}
+          <Animated.View style={animatedIconStyle}>
+            {isDark ? (
+              <MoonStar size={16} color="#FBBF24" fill="#FBBF24" />
+            ) : (
+              <Moon size={16} color={palette.text.secondary} />
+            )}
+          </Animated.View>
         </Pressable>
 
         {historyLength > 0 && (
