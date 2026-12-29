@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
+import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Palette, Spacing, Typography } from '@/styles/tokens';
 
@@ -15,13 +16,18 @@ export function ContextPanel() {
   const selectState = useAtlasStore((s) => s.selectState);
 
   if (!selectedStateId) return null;
+  const meta = BRAZIL_STATE_INDEX[selectedStateId];
 
   return (
     <SurfacePanel style={styles.panel}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.eyebrow}>TERRITÓRIO SELECIONADO</Text>
-          <Text style={styles.title}>UF #{selectedStateId}</Text>
+          <Text style={styles.eyebrow}>
+            {meta ? `${meta.regionId.toUpperCase()} · IBGE ${meta.id}` : 'TERRITÓRIO SELECIONADO'}
+          </Text>
+          <Text style={styles.title}>
+            {meta ? `${meta.name} (${meta.abbreviation})` : `UF #${selectedStateId}`}
+          </Text>
         </View>
         <IconButton
           accessibilityLabel="Fechar painel de detalhes"
