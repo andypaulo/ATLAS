@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -30,6 +31,8 @@ import {
 } from '@/features/geography/brazil-projection';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
+
+const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
 /** Rótulos de estados com área reduzida usam fonte menor para evitar sobreposição. */
 const SMALL_LABEL_IDS = new Set(['53', '28', '27', '24', '25', '33', '32']);
@@ -65,12 +68,65 @@ export function BrazilMap() {
 
   const reducedMotion = useReducedMotionPreference();
 
-  // Motion de entrada do mapa e câmera interpolada (nunca bloqueia gestos)
+  const selectedTerritory = useMemo(
+    () => territories.find((t) => t.id === selectedStateId) ?? null,
+    [territories, selectedStateId],
+  );
+
+  const hoveredTerritory = useMemo(
+    () => territories.find((t) => t.id === hoveredStateId) ?? null,
+    [territories, hoveredStateId],
+  );
+
+  // Motion de entrada do mapa, câmera interpolada e "pintura" progressiva da bandeira
   const entranceOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const entranceScale = useSharedValue(reducedMotion ? 1 : 0.96);
   const camX = useSharedValue(camera.translateX);
   const camY = useSharedValue(camera.translateY);
   const camScale = useSharedValue(camera.scale);
+  const flagWipeProgress = useSharedValue(1);
+  const flagTargetX = useSharedValue(0);
+  const flagTargetY = useSharedValue(0);
+  const flagTargetW = useSharedValue(0);
+  const flagTargetH = useSharedValue(0);
+
+  useEffect(() => {
+    if (!selectedTerritory) {
+      flagWipeProgress.value = 0;
+      return;
+    }
+
+    flagTargetX.value = selectedTerritory.bounds.x;
+    flagTargetY.value = selectedTerritory.bounds.y;
+    flagTargetW.value = selectedTerritory.bounds.width;
+    flagTargetH.value = selectedTerritory.bounds.height;
+
+    if (reducedMotion) {
+      flagWipeProgress.value = 1;
+      return;
+    }
+
+    flagWipeProgress.value = 0;
+    flagWipeProgress.value = withTiming(1, {
+      duration: MotionTokens.duration.slow,
+      easing: MotionTokens.easing.emphasized,
+    });
+  }, [
+    flagTargetH,
+    flagTargetW,
+    flagTargetX,
+    flagTargetY,
+    flagWipeProgress,
+    reducedMotion,
+    selectedTerritory,
+  ]);
+
+  const flagWipeProps = useAnimatedProps(() => ({
+    x: flagTargetX.value,
+    y: flagTargetY.value,
+    width: Math.max(0, flagTargetW.value * flagWipeProgress.value),
+    height: Math.max(0, flagTargetH.value),
+  }));
 
   useEffect(() => {
     if (reducedMotion) {
@@ -116,16 +172,6 @@ export function BrazilMap() {
       { scale: camScale.value * entranceScale.value },
     ],
   }));
-
-  const selectedTerritory = useMemo(
-    () => territories.find((t) => t.id === selectedStateId) ?? null,
-    [territories, selectedStateId],
-  );
-
-  const hoveredTerritory = useMemo(
-    () => territories.find((t) => t.id === hoveredStateId) ?? null,
-    [territories, hoveredStateId],
-  );
 
   const composedGesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -178,9 +224,14 @@ export function BrazilMap() {
           >
             <Defs>
               {selectedTerritory && (
-                <ClipPath id="selected-flag-clip">
-                  <Path d={selectedTerritory.d} />
-                </ClipPath>
+                <>
+                  <ClipPath id="selected-flag-clip">
+                    <Path d={selectedTerritory.d} />
+                  </ClipPath>
+                  <ClipPath id="selected-flag-wipe">
+                    <AnimatedRect animatedProps={flagWipeProps} />
+                  </ClipPath>
+                </>
               )}
             </Defs>
 
@@ -285,18 +336,20 @@ export function BrazilMap() {
                 ))}
             </G>
 
-            {/* Bandeira oficial recortada no formato exato do território (APENAS SELECTED) */}
+            {/* Bandeira oficial "pintada" progressivamente dentro do contorno do território */}
             {selectedTerritory && BRAZIL_STATE_FLAGS[selectedTerritory.id] && (
               <G pointerEvents="none">
                 <G clipPath="url(#selected-flag-clip)">
-                  <SvgImage
-                    href={BRAZIL_STATE_FLAGS[selectedTerritory.id]}
-                    x={selectedTerritory.bounds.x}
-                    y={selectedTerritory.bounds.y}
-                    width={selectedTerritory.bounds.width}
-                    height={selectedTerritory.bounds.height}
-                    preserveAspectRatio="xMidYMid slice"
-                  />
+                  <G clipPath="url(#selected-flag-wipe)">
+                    <SvgImage
+                      href={BRAZIL_STATE_FLAGS[selectedTerritory.id]}
+                      x={selectedTerritory.bounds.x}
+                      y={selectedTerritory.bounds.y}
+                      width={selectedTerritory.bounds.width}
+                      height={selectedTerritory.bounds.height}
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                  </G>
                 </G>
                 {/* Halo branco + borda de foco nítida sobre a bandeira */}
                 <Path
