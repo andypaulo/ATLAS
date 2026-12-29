@@ -143,8 +143,20 @@ export function BrazilMap() {
     };
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const resolved = Image.resolveAssetSource(flagAsset);
-      const uri = typeof flagAsset === 'string' ? flagAsset : resolved?.uri;
+      const candidate = flagAsset as unknown as
+        | string
+        | { uri?: string; default?: string }
+        | number;
+      const resolved =
+        typeof Image.resolveAssetSource === 'function'
+          ? Image.resolveAssetSource(flagAsset)
+          : undefined;
+      const uri =
+        typeof candidate === 'string'
+          ? candidate
+          : typeof candidate === 'object' && candidate !== null
+            ? candidate.uri ?? candidate.default ?? resolved?.uri
+            : resolved?.uri;
       if (uri) {
         const loader = new window.Image();
         loader.onload = triggerPaint;
@@ -293,7 +305,7 @@ export function BrazilMap() {
             <Defs>
               {selectedTerritory && (
                 <>
-                  <ClipPath id="selected-flag-clip">
+                  <ClipPath key={`clip-${selectedTerritory.id}`} id="selected-flag-clip">
                     <Path d={selectedTerritory.d} />
                   </ClipPath>
                   <ClipPath id="selected-flag-wipe">
