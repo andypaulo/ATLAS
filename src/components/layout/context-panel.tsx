@@ -1,77 +1,342 @@
-import { X } from 'lucide-react-native';
-import { StyleSheet, Text, View } from 'react-native';
+import { ArrowLeft, Landmark, MapPin, Sparkles, Users, X } from 'lucide-react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
-import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
+import { BRAZIL_REGIONS } from '@/data/regions/brazil-regions';
+import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
+import { BRAZIL_STATES } from '@/data/states/brazil-states';
+import { MiniLocatorMap } from '@/features/state-details/mini-locator-map';
 import { useAtlasStore } from '@/stores/useAtlasStore';
-import { Palette, Spacing, Typography } from '@/styles/tokens';
+import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
+import { formatAreaKm2, formatDensity, formatPopulation } from '@/utils/format';
 
 /**
- * Painel contextual de informações do território.
+ * Painel contextual completo do território selecionado.
  * Visível apenas quando há uma unidade federativa selecionada.
  */
 export function ContextPanel() {
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const historyLength = useAtlasStore((s) => s.history.length);
   const selectState = useAtlasStore((s) => s.selectState);
+  const goBack = useAtlasStore((s) => s.goBack);
 
   if (!selectedStateId) return null;
-  const meta = BRAZIL_STATE_INDEX[selectedStateId];
+  const state = BRAZIL_STATES[selectedStateId];
+  if (!state) return null;
+
+  const region = BRAZIL_REGIONS.find((r) => r.id === state.regionId);
+  const flagSource = BRAZIL_STATE_FLAGS[state.id];
 
   return (
     <SurfacePanel style={styles.panel}>
+      {/* Cabeçalho fixo do painel */}
       <View style={styles.header}>
-        <View>
-          <Text style={styles.eyebrow}>
-            {meta ? `${meta.regionId.toUpperCase()} · IBGE ${meta.id}` : 'TERRITÓRIO SELECIONADO'}
-          </Text>
+        <View style={styles.headerLeft}>
+          <View style={styles.eyebrowRow}>
+            <View
+              style={[
+                styles.regionDot,
+                { backgroundColor: region?.hoverColor ?? Palette.accent.primary },
+              ]}
+            />
+            <Text style={styles.eyebrow}>
+              {(region?.name ?? state.regionId).toUpperCase()} · IBGE {state.id}
+            </Text>
+          </View>
           <Text style={styles.title}>
-            {meta ? `${meta.name} (${meta.abbreviation})` : `UF #${selectedStateId}`}
+            {state.name} <Text style={styles.abbr}>({state.abbreviation})</Text>
           </Text>
         </View>
-        <IconButton
-          accessibilityLabel="Fechar painel de detalhes"
-          onPress={() => selectState(null)}
-        >
-          <X size={16} color={Palette.text.secondary} />
-        </IconButton>
+
+        <View style={styles.headerActions}>
+          {historyLength > 1 && (
+            <IconButton accessibilityLabel="Voltar para seleção anterior" onPress={goBack}>
+              <ArrowLeft size={15} color={Palette.text.secondary} />
+            </IconButton>
+          )}
+          <IconButton
+            accessibilityLabel="Fechar painel de detalhes"
+            onPress={() => selectState(null)}
+          >
+            <X size={16} color={Palette.text.secondary} />
+          </IconButton>
+        </View>
       </View>
-      <Text style={styles.placeholder}>
-        Dados oficiais do IBGE, bandeira e curiosidades serão carregados na Fase 4.
-      </Text>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Bandeira oficial + Mini mapa de localização */}
+        <View style={styles.visualRow}>
+          {flagSource && (
+            <View style={styles.flagFrame}>
+              <Image source={flagSource} style={styles.flagImage} resizeMode="cover" />
+            </View>
+          )}
+          <MiniLocatorMap selectedId={state.id} regionId={state.regionId} />
+        </View>
+
+        {/* Apresentação */}
+        <Text style={styles.description}>{state.description}</Text>
+
+        {/* Indicadores geográficos (tabular-nums) */}
+        <View style={styles.statsGrid}>
+          <View style={styles.statCard}>
+            <View style={styles.statLabelRow}>
+              <MapPin size={12} color={Palette.accent.primary} />
+              <Text style={styles.statLabel}>Capital</Text>
+            </View>
+            <Text style={styles.statValue}>{state.capital}</Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <View style={styles.statLabelRow}>
+              <Users size={12} color={Palette.accent.primary} />
+              <Text style={styles.statLabel}>População ({state.population.referenceYear})</Text>
+            </View>
+            <Text style={[styles.statValue, styles.tabular]}>
+              {formatPopulation(state.population.value)}
+            </Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>Área territorial</Text>
+            <Text style={[styles.statValue, styles.tabular]}>{formatAreaKm2(state.area)}</Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>Densidade</Text>
+            <Text style={[styles.statValue, styles.tabular]}>
+              {formatDensity(state.population.value, state.area)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Text style={styles.metaLabel}>Gentílico:</Text>
+          <Text style={styles.metaValue}>{state.demonym}</Text>
+        </View>
+
+        {/* Curiosidades */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Sparkles size={13} color={Palette.accent.primary} />
+            <Text style={styles.sectionTitle}>Curiosidades</Text>
+          </View>
+          {state.curiosities.map((item) => (
+            <View key={item} style={styles.bulletRow}>
+              <View style={styles.bullet} />
+              <Text style={styles.bulletText}>{item}</Text>
+            </View>
+          ))}
+        </View>
+
+        {/* Cultura e história */}
+        {state.culturalNotes && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Landmark size={13} color={Palette.accent.primary} />
+              <Text style={styles.sectionTitle}>Cultura e história</Text>
+            </View>
+            <Text style={styles.bodyText}>{state.culturalNotes}</Text>
+          </View>
+        )}
+
+        {/* Fonte oficial */}
+        <Text style={styles.source}>
+          Fonte: IBGE — Censo Demográfico {state.population.referenceYear} e Malhas Territoriais
+        </Text>
+      </ScrollView>
     </SurfacePanel>
   );
 }
 
 const styles = StyleSheet.create({
   panel: {
-    padding: Spacing.lg,
     width: '100%',
-    maxWidth: 360,
-    gap: Spacing.sm,
+    maxWidth: 368,
+    maxHeight: '100%',
+    padding: Spacing.lg,
+    gap: Spacing.md,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  headerLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  eyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  regionDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.15)',
   },
   eyebrow: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.xs,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.8,
-    color: Palette.accent.primary,
+    letterSpacing: 0.9,
+    color: Palette.text.muted,
   },
   title: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.lg,
+    fontSize: Typography.size.xl,
     fontWeight: '700',
     color: Palette.text.primary,
   },
-  placeholder: {
+  abbr: {
+    fontSize: Typography.size.md,
+    fontWeight: '600',
+    color: Palette.text.muted,
+  },
+  scroll: {
+    flexGrow: 0,
+  },
+  scrollContent: {
+    gap: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  visualRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  flagFrame: {
+    flex: 1,
+    height: 76,
+    borderRadius: Radii.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Palette.surface.border,
+    backgroundColor: Palette.surface.pill,
+  },
+  flagImage: {
+    width: '100%',
+    height: '100%',
+  },
+  description: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.sm,
     lineHeight: 20,
     color: Palette.text.secondary,
+  },
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  statCard: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: Palette.surface.pill,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: 2,
+  },
+  statLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statLabel: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: 10,
+    fontWeight: '600',
+    color: Palette.text.muted,
+  },
+  statValue: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.sm,
+    fontWeight: '700',
+    color: Palette.text.primary,
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  metaLabel: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.xs,
+    fontWeight: '600',
+    color: Palette.text.muted,
+  },
+  metaValue: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.xs,
+    fontWeight: '700',
+    color: Palette.text.primary,
+  },
+  section: {
+    gap: Spacing.xs,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Palette.surface.border,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  sectionTitle: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.xs,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    color: Palette.text.primary,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
+  bullet: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: Palette.accent.primary,
+    marginTop: 7,
+  },
+  bulletText: {
+    flex: 1,
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.xs,
+    lineHeight: 18,
+    color: Palette.text.secondary,
+  },
+  bodyText: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: Typography.size.xs,
+    lineHeight: 18,
+    color: Palette.text.secondary,
+  },
+  source: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: 10,
+    color: Palette.text.muted,
+    paddingTop: Spacing.xs,
   },
 });
