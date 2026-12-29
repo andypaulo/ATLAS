@@ -1,0 +1,100 @@
+import type { ReactNode } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { BottomControls } from '@/components/layout/bottom-controls';
+import { ContextPanel } from '@/components/layout/context-panel';
+import { HeaderBar } from '@/components/layout/header-bar';
+import { SearchBar } from '@/components/layout/search-bar';
+import { Palette, Spacing } from '@/styles/tokens';
+
+interface AtlasShellProps {
+  children: ReactNode;
+}
+
+/**
+ * Shell principal do ATLAS.
+ * Mantém o mapa como protagonista em 100% da viewport sobre o oceano batimétrico,
+ * posicionando controles e painel contextual sem obstruir a área central.
+ */
+export function AtlasShell({ children }: AtlasShellProps) {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 900;
+
+  return (
+    <View style={styles.root}>
+      {/* Camada do mapa em tela cheia */}
+      <View style={styles.mapCanvas}>{children}</View>
+
+      {/* Overlays flutuantes (pointerEvents="box-none" preserva interação com o mapa) */}
+      <SafeAreaView style={styles.overlay} pointerEvents="box-none">
+        <View style={styles.topRow} pointerEvents="box-none">
+          <View style={styles.headerWrap} pointerEvents="box-none">
+            <HeaderBar />
+          </View>
+          <View style={styles.searchWrap} pointerEvents="box-none">
+            <SearchBar />
+          </View>
+        </View>
+
+        <View
+          style={[styles.middleArea, isWide ? styles.middleWide : styles.middleCompact]}
+          pointerEvents="box-none"
+        >
+          <ContextPanel />
+        </View>
+
+        <View style={styles.bottomRow} pointerEvents="box-none">
+          <BottomControls />
+        </View>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Palette.ocean.base,
+  },
+  mapCanvas: {
+    ...StyleSheet.absoluteFill,
+  },
+  overlay: {
+    flex: 1,
+    padding: Spacing.lg,
+    justifyContent: 'space-between',
+  },
+  topRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  headerWrap: {
+    flexShrink: 0,
+  },
+  searchWrap: {
+    flex: 1,
+    minWidth: 220,
+    alignItems: 'flex-end',
+  },
+  middleArea: {
+    flex: 1,
+    paddingVertical: Spacing.md,
+  },
+  middleWide: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  middleCompact: {
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+});
