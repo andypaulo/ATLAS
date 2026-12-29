@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
@@ -97,6 +97,17 @@ export function BrazilMap() {
     camScale.value = withSpring(camera.scale, MotionTokens.spring.camera);
   }, [camScale, camX, camY, camera.scale, camera.translateX, camera.translateY, reducedMotion]);
 
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && useAtlasStore.getState().selectedStateId) {
+        selectState(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectState]);
+
   const animatedCanvasStyle = useAnimatedStyle(() => ({
     opacity: entranceOpacity.value,
     transform: [
@@ -145,8 +156,17 @@ export function BrazilMap() {
         } as Record<string, unknown>)
       : {};
 
+  const dismissSelection = () => {
+    if (selectedStateId) selectState(null);
+  };
+
   return (
     <View style={styles.container} {...webWheelProps}>
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        accessibilityRole="none"
+        onPress={dismissSelection}
+      />
       <GestureDetector gesture={composedGesture}>
         <Animated.View style={[styles.canvas, animatedCanvasStyle]}>
           <Svg
@@ -164,17 +184,20 @@ export function BrazilMap() {
               )}
             </Defs>
 
-            {/* Oceano batimétrico suave */}
+            {/* Oceano batimétrico suave (clicar fora dos estados oculta o card) */}
             <Rect
               x={0}
               y={0}
               width={BRAZIL_VIEWBOX.width}
               height={BRAZIL_VIEWBOX.height}
               fill={Palette.ocean.base}
+              onPress={dismissSelection}
             />
-            <Ellipse cx={610} cy={430} rx={420} ry={340} fill={Palette.ocean.shelf} opacity={0.45} />
-            <Ellipse cx={770} cy={520} rx={280} ry={220} fill={Palette.ocean.deep} opacity={0.35} />
-            <Ellipse cx={240} cy={690} rx={220} ry={120} fill={Palette.ocean.shelf} opacity={0.35} />
+            <G pointerEvents="none">
+              <Ellipse cx={610} cy={430} rx={420} ry={340} fill={Palette.ocean.shelf} opacity={0.45} />
+              <Ellipse cx={770} cy={520} rx={280} ry={220} fill={Palette.ocean.deep} opacity={0.35} />
+              <Ellipse cx={240} cy={690} rx={220} ry={120} fill={Palette.ocean.shelf} opacity={0.35} />
+            </G>
 
             {/* Rótulo oceânico */}
             <G pointerEvents="none">
