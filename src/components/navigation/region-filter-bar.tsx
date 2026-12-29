@@ -2,8 +2,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_REGIONS } from '@/data/regions/brazil-regions';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
-import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
+import { Radii, Spacing, Typography } from '@/styles/tokens';
 
 /**
  * Barra compacta para navegação entre as 5 regiões do Brasil.
@@ -12,6 +13,7 @@ import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
 export function RegionFilterBar() {
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const selectRegion = useAtlasStore((s) => s.selectRegion);
+  const { palette } = useAtlasTheme();
 
   return (
     <SurfacePanel muted style={styles.container}>
@@ -24,25 +26,54 @@ export function RegionFilterBar() {
           accessibilityRole="button"
           accessibilityState={{ selected: activeRegionId === null }}
           onPress={() => selectRegion(null)}
-          style={[styles.chip, activeRegionId === null && styles.chipActive]}
+          style={[
+            styles.chip,
+            activeRegionId === null && { backgroundColor: palette.surface.chipActiveBg },
+          ]}
         >
-          <Text style={[styles.label, activeRegionId === null && styles.labelActive]}>
+          <Text
+            style={[
+              styles.label,
+              {
+                color:
+                  activeRegionId === null
+                    ? palette.surface.chipActiveText
+                    : palette.text.secondary,
+              },
+            ]}
+          >
             Brasil
           </Text>
         </Pressable>
 
         {BRAZIL_REGIONS.map((region) => {
           const isActive = activeRegionId === region.id;
+          const dotColor = palette.regions[region.id].fill;
           return (
             <Pressable
               key={region.id}
               accessibilityRole="button"
               accessibilityState={{ selected: isActive }}
               onPress={() => selectRegion(isActive ? null : region.id)}
-              style={[styles.chip, isActive && styles.chipActive]}
+              style={[
+                styles.chip,
+                isActive && { backgroundColor: palette.surface.chipActiveBg },
+              ]}
             >
-              <View style={[styles.dot, { backgroundColor: region.color }]} />
-              <Text style={[styles.label, isActive && styles.labelActive]}>{region.name}</Text>
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: dotColor, borderColor: palette.surface.border },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.label,
+                  { color: isActive ? palette.surface.chipActiveText : palette.text.secondary },
+                ]}
+              >
+                {region.name}
+              </Text>
             </Pressable>
           );
         })}
@@ -71,23 +102,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: Radii.pill,
   },
-  chipActive: {
-    backgroundColor: Palette.text.primary,
-  },
   dot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.15)',
   },
   label: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
     fontWeight: '600',
-    color: Palette.text.secondary,
-  },
-  labelActive: {
-    color: Palette.text.inverse,
   },
 });

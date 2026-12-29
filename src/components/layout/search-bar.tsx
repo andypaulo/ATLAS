@@ -1,6 +1,15 @@
 import { Search, X } from 'lucide-react-native';
-import { useMemo } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { getDropdownEntering, getFadeExiting } from '@/animations/presets';
@@ -8,18 +17,21 @@ import { useReducedMotionPreference } from '@/animations/tokens';
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
-import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
+import { Radii, Spacing, Typography } from '@/styles/tokens';
 import { normalizeText } from '@/utils/format';
 
 const ALL_STATES = Object.values(BRAZIL_STATES).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
-/** Barra superior secundária com busca instantânea (sem acento) por estado, sigla ou capital. */
+/** Barra superior secundária com busca instantânea (sem acento) e foco discreto. */
 export function SearchBar() {
+  const [focused, setFocused] = useState(false);
   const searchQuery = useAtlasStore((s) => s.searchQuery);
   const setSearchQuery = useAtlasStore((s) => s.setSearchQuery);
   const selectState = useAtlasStore((s) => s.selectState);
   const reducedMotion = useReducedMotionPreference();
+  const { palette } = useAtlasTheme();
 
   const normalized = normalizeText(searchQuery);
 
@@ -38,18 +50,36 @@ export function SearchBar() {
     setSearchQuery('');
   };
 
+  const webInputAttr =
+    Platform.OS === 'web'
+      ? ({ dataSet: { atlasSearchInput: 'true' } } as Record<string, unknown>)
+      : {};
+
   return (
     <View style={styles.wrapper}>
-      <SurfacePanel muted style={styles.container}>
-        <Search size={15} color={Palette.text.muted} />
+      <SurfacePanel
+        muted
+        style={[
+          styles.container,
+          focused && { borderColor: palette.accent.primary },
+        ]}
+      >
+        <Search size={15} color={focused ? palette.accent.primary : palette.text.muted} />
         <TextInput
           value={searchQuery}
           onChangeText={setSearchQuery}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           placeholder="Buscar estado ou capital..."
-          placeholderTextColor={Palette.text.muted}
+          placeholderTextColor={palette.text.muted}
           accessibilityLabel="Buscar estado ou capital"
-          style={styles.input}
+          style={[
+            styles.input,
+            { color: palette.text.primary },
+            Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : undefined,
+          ]}
           returnKeyType="search"
+          {...webInputAttr}
         />
         {searchQuery.length > 0 && (
           <Pressable
@@ -57,7 +87,7 @@ export function SearchBar() {
             onPress={() => setSearchQuery('')}
             hitSlop={8}
           >
-            <X size={14} color={Palette.text.secondary} />
+            <X size={14} color={palette.text.secondary} />
           </Pressable>
         )}
       </SurfacePanel>
@@ -70,7 +100,9 @@ export function SearchBar() {
         >
           <SurfacePanel style={styles.dropdown}>
             {results.length === 0 ? (
-              <Text style={styles.empty}>Nenhum estado ou capital encontrado.</Text>
+              <Text style={[styles.empty, { color: palette.text.muted }]}>
+                Nenhum estado ou capital encontrado.
+              </Text>
             ) : (
               <ScrollView keyboardShouldPersistTaps="handled" style={styles.list}>
                 {results.map((item) => (
@@ -78,18 +110,32 @@ export function SearchBar() {
                     key={item.id}
                     accessibilityRole="button"
                     onPress={() => handleSelect(item.id)}
-                    style={({ pressed }) => [styles.resultRow, pressed && styles.resultPressed]}
+                    style={({ pressed }) => [
+                      styles.resultRow,
+                      pressed && { backgroundColor: palette.accent.primarySoft },
+                    ]}
                   >
                     <Image
                       source={BRAZIL_STATE_FLAGS[item.id]}
-                      style={styles.flagThumb}
-                      resizeMode="cover"
+                      style={[
+                        styles.flagThumb,
+                        {
+                          borderColor: palette.surface.border,
+                          backgroundColor: palette.surface.pill,
+                        },
+                      ]}
+                      resizeMode="contain"
                     />
                     <View style={styles.resultMeta}>
-                      <Text style={styles.resultName}>
-                        {item.name} <Text style={styles.resultAbbr}>({item.abbreviation})</Text>
+                      <Text style={[styles.resultName, { color: palette.text.primary }]}>
+                        {item.name}{' '}
+                        <Text style={[styles.resultAbbr, { color: palette.text.muted }]}>
+                          ({item.abbreviation})
+                        </Text>
                       </Text>
-                      <Text style={styles.resultSub}>Capital: {item.capital}</Text>
+                      <Text style={[styles.resultSub, { color: palette.text.secondary }]}>
+                        Capital: {item.capital}
+                      </Text>
                     </View>
                   </Pressable>
                 ))}
@@ -119,8 +165,8 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.sm,
-    color: Palette.text.primary,
     paddingVertical: 0,
+    borderWidth: 0,
   },
   dropdownWrap: {
     position: 'absolute',
@@ -143,16 +189,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
   },
-  resultPressed: {
-    backgroundColor: Palette.accent.primarySoft,
-  },
   flagThumb: {
     width: 28,
     height: 20,
     borderRadius: Radii.sm / 2,
     borderWidth: 1,
-    borderColor: Palette.surface.border,
-    backgroundColor: Palette.surface.pill,
   },
   resultMeta: {
     flex: 1,
@@ -161,21 +202,17 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.sm,
     fontWeight: '600',
-    color: Palette.text.primary,
   },
   resultAbbr: {
     fontSize: Typography.size.xs,
-    color: Palette.text.muted,
   },
   resultSub: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
-    color: Palette.text.secondary,
   },
   empty: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
-    color: Palette.text.muted,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
   },

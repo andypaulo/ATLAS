@@ -7,7 +7,8 @@ import { ContextPanel } from '@/components/layout/context-panel';
 import { HeaderBar } from '@/components/layout/header-bar';
 import { SearchBar } from '@/components/layout/search-bar';
 import { RegionFilterBar } from '@/components/navigation/region-filter-bar';
-import { Palette, Spacing } from '@/styles/tokens';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
+import { Spacing } from '@/styles/tokens';
 
 interface AtlasShellProps {
   children: ReactNode;
@@ -21,9 +22,10 @@ interface AtlasShellProps {
 export function AtlasShell({ children }: AtlasShellProps) {
   const { width } = useWindowDimensions();
   const isWide = width >= 900;
+  const { palette } = useAtlasTheme();
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: palette.ocean.base }]}>
       {/* Camada do mapa em tela cheia */}
       <View style={styles.mapCanvas}>{children}</View>
 
@@ -58,7 +60,6 @@ export function AtlasShell({ children }: AtlasShellProps) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Palette.ocean.base,
   },
   mapCanvas: {
     ...StyleSheet.absoluteFill,

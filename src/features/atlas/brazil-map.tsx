@@ -39,8 +39,9 @@ import {
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
 import { computeFocusCamera } from '@/features/geography/screen-anchor';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
-import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
+import { Radii, Spacing, Typography, type AtlasPalette } from '@/styles/tokens';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -112,10 +113,11 @@ function isDragInProgressOrRecent(): boolean {
 
 function getTerritoryFill(
   territory: ProjectedTerritory,
+  palette: AtlasPalette,
   isHovered: boolean,
   isRegionFocused: boolean,
 ): string {
-  const regionPalette = Palette.regions[territory.meta.regionId];
+  const regionPalette = palette.regions[territory.meta.regionId];
   return isHovered || isRegionFocused ? regionPalette.hover : regionPalette.fill;
 }
 
@@ -128,6 +130,7 @@ function getTerritoryFill(
  */
 export function BrazilMap() {
   const { width, height } = useWindowDimensions();
+  const { palette, isDark } = useAtlasTheme();
   const territories = useMemo(() => getProjectedBrazilStates(), []);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
@@ -382,7 +385,7 @@ export function BrazilMap() {
   };
 
   return (
-    <View style={styles.container} {...webInteractionProps}>
+    <View style={[styles.container, { backgroundColor: palette.ocean.base }]} {...webInteractionProps}>
       <Pressable
         style={StyleSheet.absoluteFill}
         accessibilityRole="none"
@@ -416,13 +419,13 @@ export function BrazilMap() {
               y={0}
               width={BRAZIL_VIEWBOX.width}
               height={BRAZIL_VIEWBOX.height}
-              fill={Palette.ocean.base}
+              fill={palette.ocean.base}
               onPress={dismissSelection}
             />
             <G pointerEvents="none">
-              <Ellipse cx={610} cy={430} rx={420} ry={340} fill={Palette.ocean.shelf} opacity={0.45} />
-              <Ellipse cx={770} cy={520} rx={280} ry={220} fill={Palette.ocean.deep} opacity={0.35} />
-              <Ellipse cx={240} cy={690} rx={220} ry={120} fill={Palette.ocean.shelf} opacity={0.35} />
+              <Ellipse cx={610} cy={430} rx={420} ry={340} fill={palette.ocean.shelf} opacity={0.45} />
+              <Ellipse cx={770} cy={520} rx={280} ry={220} fill={palette.ocean.deep} opacity={0.35} />
+              <Ellipse cx={240} cy={690} rx={220} ry={120} fill={palette.ocean.shelf} opacity={0.35} />
             </G>
 
             {/* Rótulo oceânico */}
@@ -430,7 +433,7 @@ export function BrazilMap() {
               <SvgText
                 x={745}
                 y={590}
-                fill={Palette.ocean.label}
+                fill={palette.ocean.label}
                 fontSize={16}
                 fontWeight="600"
                 letterSpacing={4}
@@ -442,7 +445,7 @@ export function BrazilMap() {
               <SvgText
                 x={745}
                 y={612}
-                fill={Palette.ocean.label}
+                fill={palette.ocean.label}
                 fontSize={16}
                 fontWeight="600"
                 letterSpacing={4}
@@ -476,12 +479,12 @@ export function BrazilMap() {
                   <Path
                     key={territory.id}
                     d={territory.d}
-                    fill={getTerritoryFill(territory, isHovered, isRegionFocused)}
+                    fill={getTerritoryFill(territory, palette, isHovered, isRegionFocused)}
                     fillOpacity={isRegionDimmed && !isSelected ? 0.3 : isOtherSelected ? 0.56 : 1}
                     stroke={
                       isHovered && !isSelected
-                        ? Palette.territory.borderHover
-                        : Palette.territory.border
+                        ? palette.territory.borderHover
+                        : palette.territory.border
                     }
                     strokeOpacity={isOtherSelected ? 0.55 : 1}
                     strokeWidth={territory.id === '53' ? 1.4 : isHovered && !isSelected ? 1.6 : 0.9}
@@ -531,26 +534,26 @@ export function BrazilMap() {
                     />
                   </G>
                 </G>
-                {/* Contorno luminoso discreto + halo branco + borda de foco nítida */}
+                {/* Contorno luminoso discreto + halo + borda de foco nítida */}
                 <Path
                   d={selectedTerritory.d}
                   fill="none"
-                  stroke={Palette.accent.primary}
+                  stroke={palette.accent.primary}
                   strokeWidth={6.5}
-                  strokeOpacity={0.28}
+                  strokeOpacity={isDark ? 0.45 : 0.28}
                   strokeLinejoin="round"
                 />
                 <Path
                   d={selectedTerritory.d}
                   fill="none"
-                  stroke="#FFFFFF"
+                  stroke={palette.territory.halo}
                   strokeWidth={3.2}
                   strokeLinejoin="round"
                 />
                 <Path
                   d={selectedTerritory.d}
                   fill="none"
-                  stroke={Palette.territory.borderSelected}
+                  stroke={palette.territory.borderSelected}
                   strokeWidth={1.6}
                   strokeLinejoin="round"
                 />
@@ -564,7 +567,7 @@ export function BrazilMap() {
                   cx={selectedTerritory.centroid[0]}
                   cy={selectedTerritory.centroid[1] + (selectedTerritory.id === '53' ? 0 : 12)}
                   r={2.8}
-                  fill={Palette.accent.primary}
+                  fill={palette.accent.primary}
                   stroke="#FFFFFF"
                   strokeWidth={1.4}
                 />
@@ -584,7 +587,7 @@ export function BrazilMap() {
                 <SvgText
                   x={selectedTerritory.centroid[0]}
                   y={selectedTerritory.centroid[1] + (selectedTerritory.id === '53' ? 14 : 23)}
-                  fill={Palette.text.primary}
+                  fill="#0F172A"
                   fontSize={7.5}
                   fontWeight="700"
                   textAnchor="middle"
@@ -614,7 +617,7 @@ export function BrazilMap() {
                         y1={cy - 1}
                         x2={labelX - 9}
                         y2={labelY - 3}
-                        stroke={Palette.territory.border}
+                        stroke={palette.territory.borderSelected}
                         strokeWidth={0.9}
                       />
                     )}
@@ -623,7 +626,7 @@ export function BrazilMap() {
                         x={labelX}
                         y={labelY}
                         fill="none"
-                        stroke="#FFFFFF"
+                        stroke={isSelected ? '#FFFFFF' : palette.territory.halo}
                         strokeWidth={3.2}
                         strokeLinejoin="round"
                         fontSize={isDF ? 9.5 : isSmall ? 9 : 11.5}
@@ -637,7 +640,13 @@ export function BrazilMap() {
                     <SvgText
                       x={labelX}
                       y={labelY}
-                      fill={isSelected || isDF ? Palette.text.primary : Palette.text.secondary}
+                      fill={
+                        isSelected
+                          ? '#0F172A'
+                          : isDF
+                            ? palette.text.primary
+                            : palette.text.secondary
+                      }
                       fontSize={isDF ? 9.5 : isSmall ? (isSelected ? 9 : 8.5) : isSelected ? 11.5 : 11}
                       fontWeight={isSelected || isDF ? '800' : '600'}
                       textAnchor="middle"
@@ -658,10 +667,10 @@ export function BrazilMap() {
         <Animated.View
           entering={getTooltipEntering(reducedMotion)}
           exiting={getFadeExiting(reducedMotion)}
-          style={styles.tooltip}
+          style={[styles.tooltip, { backgroundColor: palette.surface.tooltipBg }]}
           pointerEvents="none"
         >
-          <Text style={styles.tooltipText}>
+          <Text style={[styles.tooltipText, { color: palette.text.inverse }]}>
             {hoveredTerritory.meta.name} ({hoveredTerritory.meta.abbreviation})
           </Text>
           <Text style={styles.tooltipSub}>{hoveredTerritory.meta.regionId.toUpperCase()}</Text>
@@ -674,7 +683,6 @@ export function BrazilMap() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Palette.ocean.base,
     overflow: 'hidden',
   },
   canvas: {
@@ -687,7 +695,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    backgroundColor: 'rgba(15, 23, 42, 0.88)',
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
     borderRadius: Radii.pill,
@@ -696,7 +703,6 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
     fontWeight: '700',
-    color: Palette.text.inverse,
   },
   tooltipSub: {
     fontFamily: Typography.fontFamily.sans,

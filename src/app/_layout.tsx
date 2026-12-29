@@ -1,35 +1,37 @@
 import '@/global.css';
 
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { Palette } from '@/styles/tokens';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 
 SplashScreen.preventAutoHideAsync();
 
-const AtlasTheme = {
-  ...DefaultTheme,
-  colors: {
-    ...DefaultTheme.colors,
-    background: Palette.ocean.base,
-    card: Palette.surface.panel,
-    text: Palette.text.primary,
-    primary: Palette.accent.primary,
-  },
-};
-
 export default function RootLayout() {
+  const { palette, isDark } = useAtlasTheme();
+
   useEffect(() => {
     SplashScreen.hideAsync();
   }, []);
 
+  const navTheme = {
+    ...(isDark ? DarkTheme : DefaultTheme),
+    colors: {
+      ...(isDark ? DarkTheme.colors : DefaultTheme.colors),
+      background: palette.ocean.base,
+      card: palette.surface.panel,
+      text: palette.text.primary,
+      primary: palette.accent.primary,
+    },
+  };
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={AtlasTheme}>
-        <StatusBar style="dark" />
+      <ThemeProvider value={navTheme}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <Stack screenOptions={{ headerShown: false }} />
       </ThemeProvider>
     </GestureHandlerRootView>

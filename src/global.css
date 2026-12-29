@@ -30,3 +30,33 @@
 [data-atlas-panel-scroll="true"]::-webkit-scrollbar-thumb:hover {
   background-color: rgba(15, 23, 42, 0.45);
 }
+
+[data-atlas-panel-scroll-dark="true"] {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+[data-atlas-panel-scroll-dark="true"]::-webkit-scrollbar {
+  width: 6px;
+}
+
+[data-atlas-panel-scroll-dark="true"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-atlas-panel-scroll-dark="true"]::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+[data-atlas-panel-scroll-dark="true"]::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.55);
+}
+
+/* Remove borda/outline nativo gigante no campo de busca */
+[data-atlas-search-input="true"]:focus,
+[data-atlas-search-input="true"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}

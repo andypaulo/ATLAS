@@ -33,8 +33,9 @@ import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
 import { computePanelAnchor } from '@/features/geography/screen-anchor';
 import { MiniLocatorMap } from '@/features/state-details/mini-locator-map';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
-import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
+import { Radii, Spacing, Typography } from '@/styles/tokens';
 import { formatAreaKm2, formatDensity, formatPopulation } from '@/utils/format';
 
 const WIDE_BREAKPOINT = 900;
@@ -120,6 +121,7 @@ function ContextPanelBody({
 }: ContextPanelBodyProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [scroll, setScroll] = useState<ScrollMetrics>(INITIAL_SCROLL);
+  const { palette, isDark } = useAtlasTheme();
 
   const state = BRAZIL_STATES[stateId];
   const region = BRAZIL_REGIONS.find((r) => r.id === state.regionId);
@@ -179,8 +181,12 @@ function ContextPanelBody({
 
   const webScrollAttr =
     Platform.OS === 'web'
-      ? ({ dataSet: { atlasPanelScroll: 'true' } } as Record<string, unknown>)
+      ? ({
+          dataSet: isDark ? { atlasPanelScrollDark: 'true' } : { atlasPanelScroll: 'true' },
+        } as Record<string, unknown>)
       : {};
+
+  const regionDotColor = region ? palette.regions[region.id].fill : palette.accent.primary;
 
   return (
     <Animated.View
@@ -206,7 +212,11 @@ function ContextPanelBody({
             pointerEvents="none"
             style={[
               styles.pointer,
-              { top: anchor.pointerTop },
+              {
+                top: anchor.pointerTop,
+                backgroundColor: palette.surface.panel,
+                borderColor: palette.surface.border,
+              },
               anchor.side === 'right' ? styles.pointerLeftEdge : styles.pointerRightEdge,
             ]}
           />
@@ -222,8 +232,8 @@ function ContextPanelBody({
             onPress={() => setMobileExpanded((prev) => !prev)}
             style={styles.handleHitArea}
           >
-            <View style={styles.handleBar} />
-            <Text style={styles.handleLabel}>
+            <View style={[styles.handleBar, { backgroundColor: palette.surface.handle }]} />
+            <Text style={[styles.handleLabel, { color: palette.text.muted }]}>
               {mobileExpanded ? 'Toque para recolher' : 'Toque para ver mais detalhes'}
             </Text>
           </Pressable>
@@ -236,26 +246,29 @@ function ContextPanelBody({
               <View
                 style={[
                   styles.regionDot,
-                  { backgroundColor: region?.hoverColor ?? Palette.accent.primary },
+                  { backgroundColor: regionDotColor, borderColor: palette.surface.border },
                 ]}
               />
-              <Text style={styles.eyebrow}>
+              <Text style={[styles.eyebrow, { color: palette.text.muted }]}>
                 {(region?.name ?? state.regionId).toUpperCase()} · IBGE {state.id}
               </Text>
             </View>
-            <Text style={styles.title}>
-              {state.name} <Text style={styles.abbr}>({state.abbreviation})</Text>
+            <Text style={[styles.title, { color: palette.text.primary }]}>
+              {state.name}{' '}
+              <Text style={[styles.abbr, { color: palette.text.muted }]}>
+                ({state.abbreviation})
+              </Text>
             </Text>
           </View>
 
           <View style={styles.headerActions}>
             {historyLength > 1 && (
               <IconButton accessibilityLabel="Voltar para seleção anterior" onPress={onBack}>
-                <ArrowLeft size={15} color={Palette.text.secondary} />
+                <ArrowLeft size={15} color={palette.text.secondary} />
               </IconButton>
             )}
             <IconButton accessibilityLabel="Fechar painel de detalhes" onPress={onClose}>
-              <X size={16} color={Palette.text.secondary} />
+              <X size={16} color={palette.text.secondary} />
             </IconButton>
           </View>
         </View>
@@ -279,7 +292,15 @@ function ContextPanelBody({
               style={styles.visualRow}
             >
               {flagSource && (
-                <View style={styles.flagFrame}>
+                <View
+                  style={[
+                    styles.flagFrame,
+                    {
+                      borderColor: palette.surface.border,
+                      backgroundColor: palette.surface.pill,
+                    },
+                  ]}
+                >
                   <Image source={flagSource} style={styles.flagImage} resizeMode="contain" />
                 </View>
               )}
@@ -289,7 +310,7 @@ function ContextPanelBody({
             {/* Apresentação */}
             <Animated.Text
               entering={getStaggeredItemEntering(1, reducedMotion)}
-              style={styles.description}
+              style={[styles.description, { color: palette.text.secondary }]}
             >
               {state.description}
             </Animated.Text>
@@ -299,69 +320,91 @@ function ContextPanelBody({
               entering={getStaggeredItemEntering(2, reducedMotion)}
               style={styles.statsGrid}
             >
-              <View style={styles.statCard}>
+              <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
                 <View style={styles.statLabelRow}>
-                  <MapPin size={12} color={Palette.accent.primary} />
-                  <Text style={styles.statLabel}>Capital</Text>
+                  <MapPin size={12} color={palette.accent.primary} />
+                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>Capital</Text>
                 </View>
-                <Text style={styles.statValue}>{state.capital}</Text>
+                <Text style={[styles.statValue, { color: palette.text.primary }]}>
+                  {state.capital}
+                </Text>
               </View>
 
-              <View style={styles.statCard}>
+              <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
                 <View style={styles.statLabelRow}>
-                  <Users size={12} color={Palette.accent.primary} />
-                  <Text style={styles.statLabel}>População ({state.population.referenceYear})</Text>
+                  <Users size={12} color={palette.accent.primary} />
+                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>
+                    População ({state.population.referenceYear})
+                  </Text>
                 </View>
-                <Text style={[styles.statValue, styles.tabular]}>
+                <Text
+                  style={[styles.statValue, styles.tabular, { color: palette.text.primary }]}
+                >
                   {formatPopulation(state.population.value)}
                 </Text>
               </View>
 
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>Área territorial</Text>
-                <Text style={[styles.statValue, styles.tabular]}>{formatAreaKm2(state.area)}</Text>
+              <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
+                <Text style={[styles.statLabel, { color: palette.text.muted }]}>
+                  Área territorial
+                </Text>
+                <Text
+                  style={[styles.statValue, styles.tabular, { color: palette.text.primary }]}
+                >
+                  {formatAreaKm2(state.area)}
+                </Text>
               </View>
 
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>Densidade</Text>
-                <Text style={[styles.statValue, styles.tabular]}>
+              <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
+                <Text style={[styles.statLabel, { color: palette.text.muted }]}>Densidade</Text>
+                <Text
+                  style={[styles.statValue, styles.tabular, { color: palette.text.primary }]}
+                >
                   {formatDensity(state.population.value, state.area)}
                 </Text>
               </View>
             </Animated.View>
 
             <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Gentílico:</Text>
-              <Text style={styles.metaValue}>{state.demonym}</Text>
+              <Text style={[styles.metaLabel, { color: palette.text.muted }]}>Gentílico:</Text>
+              <Text style={[styles.metaValue, { color: palette.text.primary }]}>
+                {state.demonym}
+              </Text>
             </View>
 
             {/* Curiosidades */}
-            <View style={styles.section}>
+            <View style={[styles.section, { borderTopColor: palette.surface.border }]}>
               <View style={styles.sectionHeader}>
-                <Sparkles size={13} color={Palette.accent.primary} />
-                <Text style={styles.sectionTitle}>Curiosidades</Text>
+                <Sparkles size={13} color={palette.accent.primary} />
+                <Text style={[styles.sectionTitle, { color: palette.text.primary }]}>
+                  Curiosidades
+                </Text>
               </View>
               {state.curiosities.map((item) => (
                 <View key={item} style={styles.bulletRow}>
-                  <View style={styles.bullet} />
-                  <Text style={styles.bulletText}>{item}</Text>
+                  <View style={[styles.bullet, { backgroundColor: palette.accent.primary }]} />
+                  <Text style={[styles.bulletText, { color: palette.text.secondary }]}>{item}</Text>
                 </View>
               ))}
             </View>
 
             {/* Cultura e história */}
             {state.culturalNotes && (
-              <View style={styles.section}>
+              <View style={[styles.section, { borderTopColor: palette.surface.border }]}>
                 <View style={styles.sectionHeader}>
-                  <Landmark size={13} color={Palette.accent.primary} />
-                  <Text style={styles.sectionTitle}>Cultura e história</Text>
+                  <Landmark size={13} color={palette.accent.primary} />
+                  <Text style={[styles.sectionTitle, { color: palette.text.primary }]}>
+                    Cultura e história
+                  </Text>
                 </View>
-                <Text style={styles.bodyText}>{state.culturalNotes}</Text>
+                <Text style={[styles.bodyText, { color: palette.text.secondary }]}>
+                  {state.culturalNotes}
+                </Text>
               </View>
             )}
 
             {/* Fonte oficial */}
-            <Text style={styles.source}>
+            <Text style={[styles.source, { color: palette.text.muted }]}>
               Fonte: IBGE — Censo Demográfico {state.population.referenceYear} e Malhas Territoriais
             </Text>
           </ScrollView>
@@ -373,8 +416,7 @@ function ContextPanelBody({
               style={[
                 styles.bottomFade,
                 {
-                  backgroundImage:
-                    'linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0.96))',
+                  backgroundImage: `linear-gradient(to bottom, rgba(${palette.surface.fadeRgb},0), rgba(${palette.surface.fadeRgb},0.96))`,
                 } as object,
               ]}
             />
@@ -386,15 +428,20 @@ function ContextPanelBody({
           <View style={styles.scrollFooter} pointerEvents="none">
             {showHintLabel && (
               <View style={styles.scrollHintRow}>
-                <ChevronsDown size={13} color={Palette.accent.primary} />
-                <Text style={styles.scrollHintText}>Role para descobrir mais</Text>
+                <ChevronsDown size={13} color={palette.accent.primary} />
+                <Text style={[styles.scrollHintText, { color: palette.text.secondary }]}>
+                  Role para descobrir mais
+                </Text>
               </View>
             )}
-            <View style={styles.progressTrack}>
+            <View style={[styles.progressTrack, { backgroundColor: palette.surface.track }]}>
               <View
                 style={[
                   styles.progressFill,
-                  { width: `${Math.max(18, Math.round(progress * 100))}%` },
+                  {
+                    backgroundColor: palette.accent.primary,
+                    width: `${Math.max(18, Math.round(progress * 100))}%`,
+                  },
                 ]}
               />
             </View>
@@ -424,8 +471,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 12,
     height: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderColor: Palette.surface.border,
     transform: [{ rotate: '45deg' }],
   },
   pointerLeftEdge: {
@@ -448,13 +493,11 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(15, 23, 42, 0.22)',
   },
   handleLabel: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: 10,
     fontWeight: '600',
-    color: Palette.text.muted,
   },
   header: {
     flexDirection: 'row',
@@ -481,25 +524,21 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.15)',
   },
   eyebrow: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.9,
-    color: Palette.text.muted,
   },
   title: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xl,
     fontWeight: '700',
-    color: Palette.text.primary,
   },
   abbr: {
     fontSize: Typography.size.md,
     fontWeight: '600',
-    color: Palette.text.muted,
   },
   scrollWrap: {
     flexShrink: 1,
@@ -535,19 +574,16 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: 11,
     fontWeight: '600',
-    color: Palette.text.secondary,
   },
   progressTrack: {
     width: '100%',
     height: 3,
     borderRadius: 999,
-    backgroundColor: 'rgba(15, 23, 42, 0.1)',
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
     borderRadius: 999,
-    backgroundColor: Palette.accent.primary,
   },
   visualRow: {
     flexDirection: 'row',
@@ -560,8 +596,6 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: Palette.surface.border,
-    backgroundColor: Palette.surface.pill,
   },
   flagImage: {
     width: '100%',
@@ -571,7 +605,6 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.sm,
     lineHeight: 20,
-    color: Palette.text.secondary,
   },
   statsGrid: {
     flexDirection: 'row',
@@ -581,7 +614,6 @@ const styles = StyleSheet.create({
   statCard: {
     width: '48%',
     flexGrow: 1,
-    backgroundColor: Palette.surface.pill,
     borderRadius: Radii.md,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
@@ -596,13 +628,11 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: 10,
     fontWeight: '600',
-    color: Palette.text.muted,
   },
   statValue: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.sm,
     fontWeight: '700',
-    color: Palette.text.primary,
   },
   tabular: {
     fontVariant: ['tabular-nums'],
@@ -616,19 +646,16 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
     fontWeight: '600',
-    color: Palette.text.muted,
   },
   metaValue: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
     fontWeight: '700',
-    color: Palette.text.primary,
   },
   section: {
     gap: Spacing.xs,
     paddingTop: Spacing.xs,
     borderTopWidth: 1,
-    borderTopColor: Palette.surface.border,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -641,7 +668,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.xs,
     fontWeight: '700',
     letterSpacing: 0.4,
-    color: Palette.text.primary,
   },
   bulletRow: {
     flexDirection: 'row',
@@ -652,7 +678,6 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: Palette.accent.primary,
     marginTop: 7,
   },
   bulletText: {
@@ -660,18 +685,15 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
     lineHeight: 18,
-    color: Palette.text.secondary,
   },
   bodyText: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: Typography.size.xs,
     lineHeight: 18,
-    color: Palette.text.secondary,
   },
   source: {
     fontFamily: Typography.fontFamily.sans,
     fontSize: 10,
-    color: Palette.text.muted,
     paddingTop: Spacing.xs,
   },
 });

@@ -3,7 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { BRAZIL_VIEWBOX, getProjectedBrazilStates } from '@/features/geography/brazil-projection';
-import { Palette, Radii } from '@/styles/tokens';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
+import { Radii } from '@/styles/tokens';
 
 interface MiniLocatorMapProps {
   selectedId: string;
@@ -16,9 +17,18 @@ interface MiniLocatorMapProps {
  */
 export function MiniLocatorMap({ selectedId, regionId }: MiniLocatorMapProps) {
   const territories = useMemo(() => getProjectedBrazilStates(), []);
+  const { palette } = useAtlasTheme();
 
   return (
-    <View style={styles.frame}>
+    <View
+      style={[
+        styles.frame,
+        {
+          backgroundColor: palette.ocean.base,
+          borderColor: palette.surface.border,
+        },
+      ]}
+    >
       <Svg
         width="100%"
         height="100%"
@@ -30,17 +40,17 @@ export function MiniLocatorMap({ selectedId, regionId }: MiniLocatorMapProps) {
           const isSelected = t.id === selectedId;
           const isSameRegion = t.meta.regionId === regionId;
           const fill = isSelected
-            ? Palette.accent.primary
+            ? palette.accent.primary
             : isSameRegion
-              ? '#CBD5E1'
-              : '#E2E8F0';
+              ? palette.surface.miniRegion
+              : palette.surface.miniBase;
 
           return (
             <Path
               key={t.id}
               d={t.d}
               fill={fill}
-              stroke="#FFFFFF"
+              stroke={palette.territory.halo}
               strokeWidth={isSelected ? 4 : 2}
               strokeLinejoin="round"
             />
@@ -56,9 +66,7 @@ const styles = StyleSheet.create({
     width: 84,
     height: 76,
     borderRadius: Radii.md,
-    backgroundColor: Palette.ocean.base,
     borderWidth: 1,
-    borderColor: Palette.surface.border,
     padding: 4,
   },
 });
