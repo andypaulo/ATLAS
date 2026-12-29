@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomControls } from '@/components/layout/bottom-controls';
@@ -19,13 +19,19 @@ interface AtlasShellProps {
  * deixando o ContextPanel livre para se ancorar diretamente ao estado clicado.
  */
 export function AtlasShell({ children }: AtlasShellProps) {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 900;
+
   return (
     <View style={styles.root}>
       {/* Camada do mapa em tela cheia */}
       <View style={styles.mapCanvas}>{children}</View>
 
       {/* Camada do painel contextual ancorado ao estado selecionado */}
-      <View style={styles.panelLayer} pointerEvents="box-none">
+      <View
+        style={[styles.panelLayer, !isWide && styles.panelLayerMobile]}
+        pointerEvents="box-none"
+      >
         <ContextPanel />
       </View>
 
@@ -63,6 +69,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: 72,
     zIndex: 20,
+  },
+  panelLayerMobile: {
+    paddingBottom: 116,
   },
   overlay: {
     flex: 1,

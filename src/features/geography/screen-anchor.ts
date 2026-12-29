@@ -75,13 +75,15 @@ export function computeFocusCamera(
   const cx = viewport.width / 2;
   const cy = viewport.height / 2;
 
-  // Desloca levemente para a esquerda em telas largas para abrir respiro ao painel à direita
+  // Desloca levemente para a esquerda em telas largas (painel à direita)
+  // e para cima no mobile (bottom sheet compacto na base).
   const focusBiasX = viewport.width >= 900 ? -viewport.width * 0.08 : 0;
+  const focusBiasY = viewport.width < 900 ? -viewport.height * 0.14 : 0;
 
   return clampCamera({
     scale,
     translateX: focusBiasX - (baseX - cx) * scale,
-    translateY: -(baseY - cy) * scale,
+    translateY: focusBiasY - (baseY - cy) * scale,
   });
 }
 

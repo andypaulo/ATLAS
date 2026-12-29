@@ -47,6 +47,69 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 /** Rótulos de estados com área reduzida usam fonte menor para evitar sobreposição. */
 const SMALL_LABEL_IDS = new Set(['53', '28', '27', '24', '25', '33', '32']);
 
+const DRAG_THRESHOLD_PX = 8;
+const DRAG_COOLDOWN_MS = 180;
+
+/** Estado leve fora do ciclo React para distinguir drag de clique (AP -> RS). */
+const dragTracker = {
+  active: false,
+  moved: false,
+  endedAt: 0,
+  startX: 0,
+  startY: 0,
+  pointerDown: false,
+  pointerMoved: false,
+};
+
+function beginDrag() {
+  dragTracker.active = true;
+  dragTracker.moved = true;
+}
+
+function finishDrag() {
+  if (dragTracker.moved) {
+    dragTracker.endedAt = Date.now();
+  }
+  dragTracker.active = false;
+  dragTracker.moved = false;
+}
+
+function startPointer(x: number, y: number) {
+  dragTracker.pointerDown = true;
+  dragTracker.pointerMoved = false;
+  dragTracker.startX = x;
+  dragTracker.startY = y;
+}
+
+function movePointer(x: number, y: number) {
+  if (!dragTracker.pointerDown || dragTracker.pointerMoved) return;
+  if (Math.hypot(x - dragTracker.startX, y - dragTracker.startY) >= DRAG_THRESHOLD_PX) {
+    dragTracker.pointerMoved = true;
+  }
+}
+
+function endPointer() {
+  if (dragTracker.pointerMoved) {
+    dragTracker.endedAt = Date.now();
+  }
+  dragTracker.pointerDown = false;
+  dragTracker.pointerMoved = false;
+}
+
+function cancelPointer() {
+  dragTracker.pointerDown = false;
+  dragTracker.pointerMoved = false;
+}
+
+function isDragInProgressOrRecent(): boolean {
+  return (
+    dragTracker.active ||
+    dragTracker.moved ||
+    dragTracker.pointerMoved ||
+    Date.now() - dragTracker.endedAt < DRAG_COOLDOWN_MS
+  );
+}
+
 function getTerritoryFill(
   territory: ProjectedTerritory,
   isHovered: boolean,
@@ -218,7 +281,7 @@ export function BrazilMap() {
   }, [height, selectedTerritory, setCamera, width]);
 
   useEffect(() => {
-    if (reducedMotion) {
+    if (reducedMotion || dragTracker.active) {
       camX.value = camera.translateX;
       camY.value = camera.translateY;
       camScale.value = camera.scale;
@@ -255,39 +318,71 @@ export function BrazilMap() {
 
   const composedGesture = useMemo(() => {
     const pan = Gesture.Pan()
-      .minDistance(6)
+      .minDistance(DRAG_THRESHOLD_PX)
+      .onStart(() => {
+        beginDrag();
+      })
       .onChange((event) => {
-        const current = useAtlasStore.getState().camera;
+        // Sincronização leve ao final evita lag de animação during-drag no mobile
         setCamera({
-          translateX: current.translateX + event.changeX,
-          translateY: current.translateY + event.changeY,
+          translateX: useAtlasStore.getState().camera.translateX + event.changeX,
+          translateY: useAtlasStore.getState().camera.translateY + event.changeY,
         });
+      })
+      .onFinalize(() => {
+        finishDrag();
       });
 
-    const pinch = Gesture.Pinch().onChange((event) => {
-      const current = useAtlasStore.getState().camera;
-      setCamera({ scale: current.scale * event.scaleChange });
-    });
+    const pinch = Gesture.Pinch()
+      .onStart(() => {
+        beginDrag();
+      })
+      .onChange((event) => {
+        setCamera({
+          scale: useAtlasStore.getState().camera.scale * event.scaleChange,
+        });
+      })
+      .onFinalize(() => {
+        finishDrag();
+      });
 
     return Gesture.Simultaneous(pan, pinch);
   }, [setCamera]);
 
-  const webWheelProps =
+  const webInteractionProps =
     Platform.OS === 'web'
       ? ({
           onWheel: (e: { deltaY: number; preventDefault?: () => void }) => {
             e.preventDefault?.();
             zoomBy(e.deltaY < 0 ? 1.12 : 0.89);
           },
+          onPointerDownCapture: (e: { clientX: number; clientY: number }) => {
+            startPointer(e.clientX, e.clientY);
+          },
+          onPointerMoveCapture: (e: { clientX: number; clientY: number }) => {
+            movePointer(e.clientX, e.clientY);
+          },
+          onPointerUpCapture: () => {
+            endPointer();
+          },
+          onPointerCancelCapture: () => {
+            cancelPointer();
+          },
         } as Record<string, unknown>)
       : {};
 
+  const handleStatePress = (stateId: string) => {
+    if (isDragInProgressOrRecent()) return;
+    selectState(stateId);
+  };
+
   const dismissSelection = () => {
+    if (isDragInProgressOrRecent()) return;
     if (selectedStateId) selectState(null);
   };
 
   return (
-    <View style={styles.container} {...webWheelProps}>
+    <View style={styles.container} {...webInteractionProps}>
       <Pressable
         style={StyleSheet.absoluteFill}
         accessibilityRole="none"
@@ -391,7 +486,7 @@ export function BrazilMap() {
                     strokeOpacity={isOtherSelected ? 0.55 : 1}
                     strokeWidth={territory.id === '53' ? 1.4 : isHovered && !isSelected ? 1.6 : 0.9}
                     strokeLinejoin="round"
-                    onPress={() => selectState(territory.id)}
+                    onPress={() => handleStatePress(territory.id)}
                     {...hoverProps}
                   />
                 );
@@ -407,7 +502,7 @@ export function BrazilMap() {
                     cy={df.centroid[1]}
                     r={12}
                     fill="transparent"
-                    onPress={() => selectState('53')}
+                    onPress={() => handleStatePress('53')}
                     {...(Platform.OS === 'web'
                       ? ({
                           onPointerEnter: () => setHoveredState('53'),
