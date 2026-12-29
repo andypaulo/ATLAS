@@ -135,7 +135,7 @@ export function ContextPanel() {
         >
           {flagSource && (
             <View style={styles.flagFrame}>
-              <Image source={flagSource} style={styles.flagImage} resizeMode="cover" />
+              <Image source={flagSource} style={styles.flagImage} resizeMode="contain" />
             </View>
           )}
           <MiniLocatorMap selectedId={state.id} regionId={state.regionId} />
