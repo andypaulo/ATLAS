@@ -1,5 +1,13 @@
-import { useEffect, useMemo } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedProps,
@@ -81,39 +89,91 @@ export function BrazilMap() {
     [territories, hoveredStateId],
   );
 
+  const [readyFlagId, setReadyFlagId] = useState<string | null>(null);
+
   // Motion de entrada do mapa, câmera interpolada e "pintura" progressiva da bandeira
   const entranceOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const entranceScale = useSharedValue(reducedMotion ? 1 : 0.96);
   const camX = useSharedValue(camera.translateX);
   const camY = useSharedValue(camera.translateY);
   const camScale = useSharedValue(camera.scale);
-  const flagWipeProgress = useSharedValue(1);
+  const flagWipeProgress = useSharedValue(0);
   const flagTargetX = useSharedValue(0);
   const flagTargetY = useSharedValue(0);
   const flagTargetW = useSharedValue(0);
   const flagTargetH = useSharedValue(0);
 
+  // Garante que a bandeira correta esteja decodificada (e após breve tempo ocioso)
+  // antes de disparar a animação de pintura — evita piscar a bandeira anterior na Cloudflare.
   useEffect(() => {
     if (!selectedTerritory) {
       flagWipeProgress.value = 0;
       return;
     }
 
+    const targetId = selectedTerritory.id;
+    const flagAsset = BRAZIL_STATE_FLAGS[targetId];
+    flagWipeProgress.value = 0;
     flagTargetX.value = selectedTerritory.bounds.x;
     flagTargetY.value = selectedTerritory.bounds.y;
     flagTargetW.value = selectedTerritory.bounds.width;
     flagTargetH.value = selectedTerritory.bounds.height;
 
-    if (reducedMotion) {
-      flagWipeProgress.value = 1;
-      return;
+    if (!flagAsset) return;
+
+    let cancelled = false;
+    let started = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerPaint = () => {
+      if (cancelled || started) return;
+      started = true;
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        setReadyFlagId(targetId);
+        if (reducedMotion) {
+          flagWipeProgress.value = 1;
+        } else {
+          flagWipeProgress.value = withTiming(1, {
+            duration: MotionTokens.duration.slow,
+            easing: MotionTokens.easing.emphasized,
+          });
+        }
+      }, 60);
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const candidate = flagAsset as unknown as
+        | string
+        | { uri?: string; default?: string }
+        | number;
+      const resolved =
+        typeof Image.resolveAssetSource === 'function'
+          ? Image.resolveAssetSource(flagAsset)
+          : undefined;
+      const uri =
+        typeof candidate === 'string'
+          ? candidate
+          : typeof candidate === 'object' && candidate !== null
+            ? candidate.uri ?? candidate.default ?? resolved?.uri
+            : resolved?.uri;
+      if (uri) {
+        const loader = new window.Image();
+        loader.onload = triggerPaint;
+        loader.onerror = triggerPaint;
+        loader.src = uri;
+        if (loader.complete) triggerPaint();
+      } else {
+        triggerPaint();
+      }
+    } else {
+      triggerPaint();
     }
 
-    flagWipeProgress.value = 0;
-    flagWipeProgress.value = withTiming(1, {
-      duration: MotionTokens.duration.slow,
-      easing: MotionTokens.easing.emphasized,
-    });
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [
     flagTargetH,
     flagTargetW,
@@ -245,7 +305,7 @@ export function BrazilMap() {
             <Defs>
               {selectedTerritory && (
                 <>
-                  <ClipPath id="selected-flag-clip">
+                  <ClipPath key={`clip-${selectedTerritory.id}`} id="selected-flag-clip">
                     <Path d={selectedTerritory.d} />
                   </ClipPath>
                   <ClipPath id="selected-flag-wipe">
@@ -359,11 +419,14 @@ export function BrazilMap() {
             </G>
 
             {/* Bandeira oficial "pintada" progressivamente dentro do contorno do território */}
-            {selectedTerritory && BRAZIL_STATE_FLAGS[selectedTerritory.id] && (
-              <G pointerEvents="none">
+            {selectedTerritory &&
+              BRAZIL_STATE_FLAGS[selectedTerritory.id] &&
+              readyFlagId === selectedTerritory.id && (
+              <G key={`flag-layer-${selectedTerritory.id}`} pointerEvents="none">
                 <G clipPath="url(#selected-flag-clip)">
                   <G clipPath="url(#selected-flag-wipe)">
                     <SvgImage
+                      key={`flag-img-${selectedTerritory.id}`}
                       href={BRAZIL_STATE_FLAGS[selectedTerritory.id]}
                       x={selectedTerritory.bounds.x}
                       y={selectedTerritory.bounds.y}
