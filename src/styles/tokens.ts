@@ -19,6 +19,12 @@ export const LightPalette = {
     halo: '#FFFFFF',
     default: '#EEF2F6',
   },
+  neighbor: {
+    fill: '#DCE5EE',
+    hover: '#CFDBE8',
+    border: '#FFFFFF',
+    label: '#64748B',
+  },
   regions: {
     norte: { fill: '#B8E0C8', hover: '#95D1AE' },
     nordeste: { fill: '#F4CEB3', hover: '#ECB690' },
@@ -66,6 +72,12 @@ export const DarkPalette = {
     borderSelected: '#F8FAFC',
     halo: '#0B1624',
     default: '#1E293B',
+  },
+  neighbor: {
+    fill: '#182536',
+    hover: '#1F3046',
+    border: '#0B1624',
+    label: '#64748B',
   },
   regions: {
     norte: { fill: '#2B5B4A', hover: '#37735E' },

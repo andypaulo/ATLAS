@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
-import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
+import {
+  getProjectedBrazilStates,
+  getProjectedSouthAmericaNeighbors,
+} from '@/features/geography/brazil-projection';
 import {
   clampCamera,
   computeFocusCamera,
@@ -81,6 +84,25 @@ describe('Motor cartográfico (TopoJSON -> d3-geo)', () => {
     expect(territories.findIndex((t) => t.id === '53')).toBeGreaterThan(
       territories.findIndex((t) => t.id === '52'),
     );
+  });
+
+  it('projeta os 11 países vizinhos e a Guiana Francesa como coming-soon', () => {
+    const neighbors = getProjectedSouthAmericaNeighbors();
+    expect(neighbors).toHaveLength(12);
+
+    const frenchGuiana = neighbors.find((n) => n.id === '254');
+    expect(frenchGuiana?.name).toBe('Guiana Francesa');
+    expect(frenchGuiana?.type).toBe('territory');
+    expect(frenchGuiana?.availability).toBe('coming-soon');
+
+    const countries = neighbors.filter((n) => n.type === 'country');
+    expect(countries).toHaveLength(11);
+    for (const n of neighbors) {
+      expect(n.availability).toBe('coming-soon');
+      expect(n.d.startsWith('M')).toBe(true);
+      expect(Number.isFinite(n.centroid[0])).toBe(true);
+      expect(Number.isFinite(n.centroid[1])).toBe(true);
+    }
   });
 });
 

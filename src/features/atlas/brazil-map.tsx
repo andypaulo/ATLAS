@@ -36,6 +36,8 @@ import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import {
   BRAZIL_VIEWBOX,
   getProjectedBrazilStates,
+  getProjectedSouthAmericaNeighbors,
+  type ProjectedNeighbor,
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
 import { computeFocusCamera } from '@/features/geography/screen-anchor';
@@ -132,6 +134,8 @@ export function BrazilMap() {
   const { width, height } = useWindowDimensions();
   const { palette, isDark } = useAtlasTheme();
   const territories = useMemo(() => getProjectedBrazilStates(), []);
+  const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
+  const [hoveredNeighbor, setHoveredNeighbor] = useState<ProjectedNeighbor | null>(null);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
@@ -431,29 +435,106 @@ export function BrazilMap() {
             {/* Rótulo oceânico */}
             <G pointerEvents="none">
               <SvgText
-                x={745}
-                y={590}
+                x={760}
+                y={500}
                 fill={palette.ocean.label}
-                fontSize={16}
+                fontSize={13}
                 fontWeight="600"
-                letterSpacing={4}
+                letterSpacing={3.5}
                 textAnchor="middle"
                 opacity={0.75}
               >
                 OCEANO
               </SvgText>
               <SvgText
-                x={745}
-                y={612}
+                x={760}
+                y={518}
                 fill={palette.ocean.label}
-                fontSize={16}
+                fontSize={13}
                 fontWeight="600"
-                letterSpacing={4}
+                letterSpacing={3.5}
                 textAnchor="middle"
                 opacity={0.75}
               >
                 ATLÂNTICO
               </SvgText>
+            </G>
+
+            {/* Países vizinhos + Guiana Francesa (mesma camada cartográfica, availability: coming-soon) */}
+            <G>
+              {neighbors.map((neighbor) => {
+                const isNeighborHovered = hoveredNeighbor?.id === neighbor.id;
+                const neighborWebProps =
+                  Platform.OS === 'web'
+                    ? ({
+                        onPointerEnter: () => setHoveredNeighbor(neighbor),
+                        onPointerLeave: () => setHoveredNeighbor(null),
+                        style: { cursor: 'not-allowed' },
+                      } as Record<string, unknown>)
+                    : {};
+
+                return (
+                  <Path
+                    key={`neighbor-${neighbor.id}`}
+                    d={neighbor.d}
+                    fill={isNeighborHovered ? palette.neighbor.hover : palette.neighbor.fill}
+                    fillOpacity={selectedStateId ? 0.65 : 1}
+                    stroke={palette.neighbor.border}
+                    strokeWidth={0.9}
+                    strokeLinejoin="round"
+                    {...neighborWebProps}
+                  />
+                );
+              })}
+            </G>
+
+            {/* Nomes discretos dos países vizinhos (e território Guiana Francesa) */}
+            <G pointerEvents="none">
+              {neighbors.map((neighbor) => {
+                const [cx, cy] = neighbor.centroid;
+                const isTerritory = neighbor.type === 'territory';
+                const labelX =
+                  neighbor.id === '152'
+                    ? cx - 26
+                    : neighbor.id === '218'
+                      ? cx + 36
+                      : neighbor.id === '604'
+                        ? cx - 18
+                        : neighbor.id === '254'
+                          ? cx + 8
+                          : cx;
+                const labelY =
+                  neighbor.id === '254'
+                    ? cy - 12
+                    : neighbor.id === '328'
+                      ? cy - 10
+                      : neighbor.id === '740'
+                        ? cy - 2
+                        : cy + 3;
+                const fontSize =
+                  neighbor.id === '254' || neighbor.id === '740' || neighbor.id === '328'
+                    ? 5.5
+                    : neighbor.id === '858' || neighbor.id === '218'
+                      ? 6.5
+                      : 8;
+
+                return (
+                  <SvgText
+                    key={`neighbor-label-${neighbor.id}`}
+                    x={labelX}
+                    y={labelY}
+                    fill={palette.neighbor.label}
+                    fontSize={fontSize}
+                    fontWeight="600"
+                    fontStyle={isTerritory ? 'italic' : 'normal'}
+                    textAnchor="middle"
+                    letterSpacing={0.5}
+                    opacity={selectedStateId ? 0.45 : 0.85}
+                  >
+                    {neighbor.name.toUpperCase()}
+                  </SvgText>
+                );
+              })}
             </G>
 
             {/* 27 territórios independentes (DEFAULT / HOVER / filtro regional) */}
@@ -662,7 +743,7 @@ export function BrazilMap() {
         </Animated.View>
       </GestureDetector>
 
-      {/* Identificação discreta no hover */}
+      {/* Identificação discreta no hover (Brasil) */}
       {hoveredTerritory && hoveredTerritory.id !== selectedStateId && (
         <Animated.View
           entering={getTooltipEntering(reducedMotion)}
@@ -674,6 +755,23 @@ export function BrazilMap() {
             {hoveredTerritory.meta.name} ({hoveredTerritory.meta.abbreviation})
           </Text>
           <Text style={styles.tooltipSub}>{hoveredTerritory.meta.regionId.toUpperCase()}</Text>
+        </Animated.View>
+      )}
+
+      {/* Aviso discreto de indisponibilidade no hover (América do Sul - em breve) */}
+      {hoveredNeighbor && !hoveredTerritory && (
+        <Animated.View
+          entering={getTooltipEntering(reducedMotion)}
+          exiting={getFadeExiting(reducedMotion)}
+          style={[styles.tooltip, { backgroundColor: palette.surface.tooltipBg }]}
+          pointerEvents="none"
+        >
+          <Text style={[styles.tooltipText, { color: palette.text.inverse }]}>
+            {hoveredNeighbor.name}
+          </Text>
+          <Text style={styles.tooltipSub}>
+            {hoveredNeighbor.type === 'territory' ? 'TERRITÓRIO · EM BREVE' : 'EM BREVE'}
+          </Text>
         </Animated.View>
       )}
     </View>
