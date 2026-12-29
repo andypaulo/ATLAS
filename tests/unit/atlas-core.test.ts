@@ -1,0 +1,120 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
+import { BRAZIL_STATES } from '@/data/states/brazil-states';
+import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
+import { useAtlasStore } from '@/stores/useAtlasStore';
+import { formatAreaKm2, formatDensity, formatPopulation, normalizeText } from '@/utils/format';
+
+const EXPECTED_IBGE_CODES = [
+  '11', '12', '13', '14', '15', '16', '17',
+  '21', '22', '23', '24', '25', '26', '27', '28', '29',
+  '31', '32', '33', '35',
+  '41', '42', '43',
+  '50', '51', '52', '53',
+];
+
+describe('Dados oficiais do Brasil (27 UFs)', () => {
+  it('cobre exatamente os 27 códigos oficiais do IBGE em índice e conteúdo', () => {
+    expect(Object.keys(BRAZIL_STATE_INDEX).sort()).toEqual(EXPECTED_IBGE_CODES);
+    expect(Object.keys(BRAZIL_STATES).sort()).toEqual(EXPECTED_IBGE_CODES);
+  });
+
+  it('possui descrições únicas, dados positivos e bandeiras locais existentes', () => {
+    const descriptions = new Set<string>();
+
+    for (const id of EXPECTED_IBGE_CODES) {
+      const state = BRAZIL_STATES[id];
+      expect(state.name.length).toBeGreaterThan(2);
+      expect(state.abbreviation).toHaveLength(2);
+      expect(state.capital.length).toBeGreaterThan(2);
+      expect(state.area).toBeGreaterThan(0);
+      expect(state.population.value).toBeGreaterThan(0);
+      expect(state.population.referenceYear).toBe(2022);
+      expect(state.curiosities.length).toBeGreaterThanOrEqual(2);
+      expect(descriptions.has(state.description)).toBe(false);
+      descriptions.add(state.description);
+
+      const flagPath = path.resolve(process.cwd(), state.flag);
+      expect(fs.existsSync(flagPath)).toBe(true);
+    }
+  });
+});
+
+describe('Motor cartográfico (TopoJSON -> d3-geo)', () => {
+  it('projeta os 27 territórios com paths SVG, centróides finitos e bounds válidos', () => {
+    const territories = getProjectedBrazilStates();
+    expect(territories).toHaveLength(27);
+
+    const ids = territories.map((t) => t.id).sort();
+    expect(ids).toEqual(EXPECTED_IBGE_CODES);
+
+    for (const t of territories) {
+      expect(t.d.startsWith('M')).toBe(true);
+      expect(Number.isFinite(t.centroid[0])).toBe(true);
+      expect(Number.isFinite(t.centroid[1])).toBe(true);
+      expect(t.bounds.width).toBeGreaterThan(0);
+      expect(t.bounds.height).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('Utilitários de formatação e busca', () => {
+  it('formata população, área e densidade no padrão pt-BR', () => {
+    expect(formatPopulation(44411238)).toBe('44.411.238');
+    expect(formatAreaKm2(248219)).toBe('248.219 km²');
+    expect(formatDensity(1000, 100)).toBe('10,0 hab/km²');
+    expect(formatDensity(1000, 0)).toBe('—');
+  });
+
+  it('normaliza acentos e maiúsculas para busca', () => {
+    expect(normalizeText('São Paulo')).toBe('sao paulo');
+    expect(normalizeText('Belém')).toBe('belem');
+    expect(normalizeText('  Cuiabá  ')).toBe('cuiaba');
+  });
+});
+
+describe('Store global (useAtlasStore)', () => {
+  beforeEach(() => {
+    useAtlasStore.setState({
+      scale: 'country',
+      selectedStateId: null,
+      hoveredStateId: null,
+      activeRegionId: null,
+      searchQuery: '',
+      camera: { scale: 1, translateX: 0, translateY: 0 },
+      history: [],
+    });
+  });
+
+  it('gerencia seleção, região e histórico de navegação', () => {
+    const store = useAtlasStore.getState();
+    store.selectRegion('sudeste');
+    expect(useAtlasStore.getState().scale).toBe('region');
+    expect(useAtlasStore.getState().activeRegionId).toBe('sudeste');
+
+    store.selectState('35');
+    expect(useAtlasStore.getState().scale).toBe('state');
+    expect(useAtlasStore.getState().selectedStateId).toBe('35');
+
+    store.goBack();
+    expect(useAtlasStore.getState().scale).toBe('region');
+    expect(useAtlasStore.getState().selectedStateId).toBeNull();
+    expect(useAtlasStore.getState().activeRegionId).toBe('sudeste');
+  });
+
+  it('limita o zoom entre 0.8 e 6 e reseta a câmera', () => {
+    const store = useAtlasStore.getState();
+    store.zoomBy(100);
+    expect(useAtlasStore.getState().camera.scale).toBe(6);
+
+    store.zoomBy(0.01);
+    expect(useAtlasStore.getState().camera.scale).toBe(0.8);
+
+    store.setCamera({ translateX: 40, translateY: -20 });
+    store.resetCamera();
+    expect(useAtlasStore.getState().camera).toEqual({ scale: 1, translateX: 0, translateY: 0 });
+  });
+});
