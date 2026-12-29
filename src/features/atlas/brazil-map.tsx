@@ -35,12 +35,17 @@ import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import {
   BRAZIL_VIEWBOX,
+  getProjectedBrazilCountry,
   getProjectedBrazilStates,
   getProjectedSouthAmericaNeighbors,
   type ProjectedNeighbor,
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
-import { computeFocusCamera } from '@/features/geography/screen-anchor';
+import {
+  CONTINENT_SCALE_THRESHOLD,
+  computeBrazilOverviewCamera,
+  computeFocusCamera,
+} from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography, type AtlasPalette } from '@/styles/tokens';
@@ -135,12 +140,24 @@ export function BrazilMap() {
   const { palette, isDark } = useAtlasTheme();
   const territories = useMemo(() => getProjectedBrazilStates(), []);
   const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
+  const brazilCountry = useMemo(() => getProjectedBrazilCountry(), []);
   const [hoveredNeighbor, setHoveredNeighbor] = useState<ProjectedNeighbor | null>(null);
+  const [hoveredBrazilCell, setHoveredBrazilCell] = useState(false);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
+  const isContinentView = !selectedStateId && camera.scale < CONTINENT_SCALE_THRESHOLD;
+
+  const brazilOverviewCamera = useMemo(
+    () =>
+      computeBrazilOverviewCamera(brazilCountry.bounds, brazilCountry.centroid, {
+        width,
+        height,
+      }),
+    [brazilCountry.bounds, brazilCountry.centroid, height, width],
+  );
 
   const selectState = useAtlasStore((s) => s.selectState);
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
@@ -275,9 +292,9 @@ export function BrazilMap() {
   }, [entranceOpacity, entranceScale, reducedMotion]);
 
   useEffect(() => {
-    // Movimenta a câmera suavemente até o centro do estado selecionado
+    // Inicia focado no Brasil inteiro; ao selecionar uma UF, aproxima suavemente no estado.
     if (!selectedTerritory) {
-      setCamera({ scale: 1, translateX: 0, translateY: 0 });
+      setCamera(brazilOverviewCamera);
       return;
     }
     const target = computeFocusCamera(selectedTerritory.bounds, selectedTerritory.centroid, {
@@ -285,7 +302,7 @@ export function BrazilMap() {
       height,
     });
     setCamera(target);
-  }, [height, selectedTerritory, setCamera, width]);
+  }, [brazilOverviewCamera, height, selectedTerritory, setCamera, width]);
 
   useEffect(() => {
     if (reducedMotion || dragTracker.active) {
@@ -477,10 +494,22 @@ export function BrazilMap() {
                   <Path
                     key={`neighbor-${neighbor.id}`}
                     d={neighbor.d}
-                    fill={isNeighborHovered ? palette.neighbor.hover : palette.neighbor.fill}
-                    fillOpacity={selectedStateId ? 0.65 : 1}
-                    stroke={palette.neighbor.border}
-                    strokeWidth={0.9}
+                    fill={
+                      isContinentView
+                        ? isNeighborHovered
+                          ? palette.neighbor.hover
+                          : palette.surface.miniRegion
+                        : isNeighborHovered
+                          ? palette.neighbor.hover
+                          : palette.neighbor.fill
+                    }
+                    fillOpacity={isContinentView ? 1 : selectedStateId ? 0.65 : 1}
+                    stroke={
+                      isContinentView
+                        ? palette.territory.borderHover
+                        : palette.neighbor.border
+                    }
+                    strokeWidth={isContinentView ? 1.05 : 0.9}
                     strokeLinejoin="round"
                     {...neighborWebProps}
                   />
@@ -488,7 +517,7 @@ export function BrazilMap() {
               })}
             </G>
 
-            {/* Nomes discretos dos países vizinhos (e território Guiana Francesa) */}
+            {/* Nomes discretos dos países vizinhos (destacados na escala América do Sul) */}
             <G pointerEvents="none">
               {neighbors.map((neighbor) => {
                 const [cx, cy] = neighbor.centroid;
@@ -513,23 +542,29 @@ export function BrazilMap() {
                         : cy + 3;
                 const fontSize =
                   neighbor.id === '254' || neighbor.id === '740' || neighbor.id === '328'
-                    ? 5.5
+                    ? isContinentView
+                      ? 6.2
+                      : 5.5
                     : neighbor.id === '858' || neighbor.id === '218'
-                      ? 6.5
-                      : 8;
+                      ? isContinentView
+                        ? 7.5
+                        : 6.5
+                      : isContinentView
+                        ? 9.5
+                        : 8;
 
                 return (
                   <SvgText
                     key={`neighbor-label-${neighbor.id}`}
                     x={labelX}
                     y={labelY}
-                    fill={palette.neighbor.label}
+                    fill={isContinentView ? palette.text.primary : palette.neighbor.label}
                     fontSize={fontSize}
-                    fontWeight="600"
+                    fontWeight={isContinentView ? '700' : '600'}
                     fontStyle={isTerritory ? 'italic' : 'normal'}
                     textAnchor="middle"
                     letterSpacing={0.5}
-                    opacity={selectedStateId ? 0.45 : 0.85}
+                    opacity={isContinentView ? 0.95 : selectedStateId ? 0.45 : 0.85}
                   >
                     {neighbor.name.toUpperCase()}
                   </SvgText>
@@ -537,6 +572,64 @@ export function BrazilMap() {
               })}
             </G>
 
+            {/* Visão continental (América do Sul): Brasil como célula única clicável */}
+            {isContinentView ? (
+              <G>
+                <Path
+                  key="brazil-continent-cell"
+                  d={brazilCountry.d}
+                  fill={
+                    hoveredBrazilCell
+                      ? palette.regions.norte.hover
+                      : palette.regions.norte.fill
+                  }
+                  stroke={
+                    hoveredBrazilCell
+                      ? palette.territory.borderSelected
+                      : palette.territory.borderHover
+                  }
+                  strokeWidth={hoveredBrazilCell ? 2 : 1.4}
+                  strokeLinejoin="round"
+                  onPress={() => {
+                    if (isDragInProgressOrRecent()) return;
+                    setHoveredBrazilCell(false);
+                    setCamera(brazilOverviewCamera);
+                  }}
+                  {...(Platform.OS === 'web'
+                    ? ({
+                        onPointerEnter: () => setHoveredBrazilCell(true),
+                        onPointerLeave: () => setHoveredBrazilCell(false),
+                        style: { cursor: 'pointer' },
+                      } as Record<string, unknown>)
+                    : {})}
+                />
+                <SvgText
+                  pointerEvents="none"
+                  x={brazilCountry.centroid[0]}
+                  y={brazilCountry.centroid[1] + 5}
+                  fill={palette.text.primary}
+                  fontSize={16}
+                  fontWeight="800"
+                  letterSpacing={3.2}
+                  textAnchor="middle"
+                >
+                  BRASIL
+                </SvgText>
+                <SvgText
+                  pointerEvents="none"
+                  x={brazilCountry.centroid[0]}
+                  y={brazilCountry.centroid[1] + 20}
+                  fill={palette.text.secondary}
+                  fontSize={8.5}
+                  fontWeight="600"
+                  letterSpacing={1.1}
+                  textAnchor="middle"
+                >
+                  CLIQUE PARA EXPLORAR
+                </SvgText>
+              </G>
+            ) : (
+            <>
             {/* 27 territórios independentes (DEFAULT / HOVER / filtro regional) */}
             <G>
               {territories.map((territory) => {
@@ -739,6 +832,8 @@ export function BrazilMap() {
                 );
               })}
             </G>
+            </>
+            )}
           </Svg>
         </Animated.View>
       </GestureDetector>

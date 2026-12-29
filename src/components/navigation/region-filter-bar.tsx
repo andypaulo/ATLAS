@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_REGIONS } from '@/data/regions/brazil-regions';
+import { CONTINENT_SCALE_THRESHOLD } from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography } from '@/styles/tokens';
@@ -12,8 +13,15 @@ import { Radii, Spacing, Typography } from '@/styles/tokens';
  */
 export function RegionFilterBar() {
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
+  const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const cameraScale = useAtlasStore((s) => s.camera.scale);
   const selectRegion = useAtlasStore((s) => s.selectRegion);
   const { palette } = useAtlasTheme();
+
+  // Na escala continental (América do Sul), oculta o filtro regional do Brasil
+  if (!selectedStateId && cameraScale < CONTINENT_SCALE_THRESHOLD) {
+    return null;
+  }
 
   return (
     <SurfacePanel muted style={styles.container}>

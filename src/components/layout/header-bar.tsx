@@ -11,6 +11,7 @@ import Animated, {
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
+import { CONTINENT_SCALE_THRESHOLD } from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography } from '@/styles/tokens';
@@ -32,9 +33,13 @@ type ViewTransitionDoc = Document & {
 /** Cabeçalho discreto do ATLAS com logo, escala atual, botão de tema animado e histórico. */
 export function HeaderBar() {
   const scale = useAtlasStore((s) => s.scale);
+  const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const cameraScale = useAtlasStore((s) => s.camera.scale);
   const historyLength = useAtlasStore((s) => s.history.length);
   const goBack = useAtlasStore((s) => s.goBack);
   const { palette, isDark, toggleTheme } = useAtlasTheme();
+  const isContinentView = !selectedStateId && cameraScale < CONTINENT_SCALE_THRESHOLD;
+  const scaleLabel = isContinentView ? 'América do Sul' : SCALE_LABELS[scale];
   const reducedMotion = useReducedMotionPreference();
 
   const iconRotation = useSharedValue(0);
@@ -114,7 +119,7 @@ export function HeaderBar() {
         <View style={[styles.scalePill, { backgroundColor: palette.surface.pill }]}>
           <Compass size={12} color={palette.text.secondary} />
           <Text style={[styles.scaleText, { color: palette.text.secondary }]}>
-            {SCALE_LABELS[scale]}
+            {scaleLabel}
           </Text>
         </View>
       </View>

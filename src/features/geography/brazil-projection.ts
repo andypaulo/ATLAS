@@ -1,6 +1,6 @@
 import { geoArea, geoMercator, geoPath } from 'd3-geo';
 import type { Feature, FeatureCollection, GeoJsonProperties, Geometry, Position } from 'geojson';
-import { feature } from 'topojson-client';
+import { feature, merge } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 
 import rawBrazilTopology from '@/data/geo/brazil-states.topojson.json';
@@ -90,8 +90,17 @@ function rewindFeature<P extends GeoJsonProperties>(item: Feature<Geometry, P>):
   return item;
 }
 
+export interface ProjectedCountrySilhouette {
+  id: string;
+  name: string;
+  d: string;
+  centroid: [number, number];
+  bounds: { x: number; y: number; width: number; height: number };
+}
+
 let cachedTerritories: ProjectedTerritory[] | null = null;
 let cachedNeighbors: ProjectedNeighbor[] | null = null;
+let cachedBrazilCountry: ProjectedCountrySilhouette | null = null;
 
 function ensureProjection() {
   if (cachedTerritories && cachedNeighbors) return;
@@ -176,6 +185,30 @@ function ensureProjection() {
   // Renderiza maiores primeiro e menores por último (garante DF sempre visível acima de GO)
   cachedTerritories = projectedStates.sort((a, b) => b.area - a.area);
   cachedNeighbors = projectedNeighbors.sort((a, b) => b.area - a.area);
+
+  // Silhueta única do Brasil (usada na transição de escala América do Sul)
+  const mergedGeom = merge(
+    topology,
+    topology.objects.states.geometries as Parameters<typeof merge>[1],
+  );
+  const mergedFeature = rewindFeature<GeoJsonProperties>({
+    type: 'Feature',
+    properties: {},
+    geometry: mergedGeom,
+  });
+  const countryD = pathGenerator(mergedFeature) ?? '';
+  const rawCountryCentroid = pathGenerator.centroid(mergedFeature);
+  const [[bx0, by0], [bx1, by1]] = pathGenerator.bounds(mergedFeature);
+  cachedBrazilCountry = {
+    id: '076',
+    name: 'Brasil',
+    d: countryD,
+    centroid: [
+      Number.isFinite(rawCountryCentroid[0]) ? rawCountryCentroid[0] : (bx0 + bx1) / 2,
+      Number.isFinite(rawCountryCentroid[1]) ? rawCountryCentroid[1] : (by0 + by1) / 2,
+    ],
+    bounds: { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 },
+  };
 }
 
 /** Retorna as 27 UFs do Brasil projetadas na camada cartográfica unificada. */
@@ -188,4 +221,10 @@ export function getProjectedBrazilStates(): ProjectedTerritory[] {
 export function getProjectedSouthAmericaNeighbors(): ProjectedNeighbor[] {
   ensureProjection();
   return cachedNeighbors ?? [];
+}
+
+/** Retorna a célula única do Brasil (fronteira externa mesclada) para a escala continental. */
+export function getProjectedBrazilCountry(): ProjectedCountrySilhouette {
+  ensureProjection();
+  return cachedBrazilCountry!;
 }

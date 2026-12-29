@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import {
+  getProjectedBrazilCountry,
   getProjectedBrazilStates,
   getProjectedSouthAmericaNeighbors,
 } from '@/features/geography/brazil-projection';
@@ -103,6 +104,11 @@ describe('Motor cartográfico (TopoJSON -> d3-geo)', () => {
       expect(Number.isFinite(n.centroid[0])).toBe(true);
       expect(Number.isFinite(n.centroid[1])).toBe(true);
     }
+
+    const brCountry = getProjectedBrazilCountry();
+    expect(brCountry.id).toBe('076');
+    expect(brCountry.name).toBe('Brasil');
+    expect(brCountry.d.startsWith('M')).toBe(true);
   });
 });
 
