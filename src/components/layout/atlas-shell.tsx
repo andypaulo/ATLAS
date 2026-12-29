@@ -6,6 +6,7 @@ import { BottomControls } from '@/components/layout/bottom-controls';
 import { ContextPanel } from '@/components/layout/context-panel';
 import { HeaderBar } from '@/components/layout/header-bar';
 import { SearchBar } from '@/components/layout/search-bar';
+import { RegionFilterBar } from '@/components/navigation/region-filter-bar';
 import { Palette, Spacing } from '@/styles/tokens';
 
 interface AtlasShellProps {
@@ -46,6 +47,7 @@ export function AtlasShell({ children }: AtlasShellProps) {
 
         <View style={styles.bottomRow} pointerEvents="box-none">
           <BottomControls />
+          <RegionFilterBar />
         </View>
       </SafeAreaView>
     </View>
@@ -94,7 +96,9 @@ const styles = StyleSheet.create({
   },
   bottomRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
 });
