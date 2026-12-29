@@ -1,0 +1,98 @@
+import { BRAZIL_VIEWBOX } from '@/features/geography/brazil-projection';
+import type { CameraState } from '@/types/geography';
+
+export interface PanelAnchor {
+  left: number;
+  top: number;
+  side: 'right' | 'left';
+  pointerTop: number;
+}
+
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const GAP = 20;
+const MARGIN_X = 16;
+const SAFE_TOP = 76;
+const SAFE_BOTTOM = 72;
+
+/**
+ * Converte um ponto do viewBox SVG (960×820, xMidYMid meet) para coordenadas reais
+ * da viewport, respeitando a transformação de câmera (origem central no React Native).
+ */
+export function viewBoxToScreen(
+  x: number,
+  y: number,
+  viewport: Viewport,
+  camera: CameraState,
+): [number, number] {
+  const fitScale = Math.min(
+    viewport.width / BRAZIL_VIEWBOX.width,
+    viewport.height / BRAZIL_VIEWBOX.height,
+  );
+  const offsetX = (viewport.width - BRAZIL_VIEWBOX.width * fitScale) / 2;
+  const offsetY = (viewport.height - BRAZIL_VIEWBOX.height * fitScale) / 2;
+
+  const baseX = offsetX + x * fitScale;
+  const baseY = offsetY + y * fitScale;
+
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+
+  return [
+    cx + (baseX - cx) * camera.scale + camera.translateX,
+    cy + (baseY - cy) * camera.scale + camera.translateY,
+  ];
+}
+
+/**
+ * Calcula a posição ancorada do painel contextual à direita do estado clicado,
+ * acompanhando zoom e pan. Se não couber à direita (ex: litoral leste), inverte
+ * automaticamente para a esquerda.
+ */
+export function computePanelAnchor(
+  bounds: Bounds,
+  centroid: [number, number],
+  viewport: Viewport,
+  camera: CameraState,
+  panelWidth: number,
+  panelHeight: number,
+): PanelAnchor {
+  const [leftScreen] = viewBoxToScreen(bounds.x, centroid[1], viewport, camera);
+  const [rightScreen, centerYScreen] = viewBoxToScreen(
+    bounds.x + bounds.width,
+    centroid[1],
+    viewport,
+    camera,
+  );
+
+  let side: 'right' | 'left' = 'right';
+  let left = rightScreen + GAP;
+
+  if (left + panelWidth > viewport.width - MARGIN_X) {
+    const candidateLeft = leftScreen - GAP - panelWidth;
+    if (candidateLeft >= MARGIN_X) {
+      side = 'left';
+      left = candidateLeft;
+    } else {
+      left = Math.max(MARGIN_X, viewport.width - MARGIN_X - panelWidth);
+    }
+  }
+
+  const maxTop = Math.max(SAFE_TOP, viewport.height - SAFE_BOTTOM - panelHeight);
+  const idealTop = centerYScreen - panelHeight / 2;
+  const top = Math.min(maxTop, Math.max(SAFE_TOP, idealTop));
+
+  const pointerTop = Math.min(panelHeight - 28, Math.max(24, centerYScreen - top));
+
+  return { left, top, side, pointerTop };
+}

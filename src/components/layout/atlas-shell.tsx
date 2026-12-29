@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomControls } from '@/components/layout/bottom-controls';
@@ -16,16 +16,18 @@ interface AtlasShellProps {
 /**
  * Shell principal do ATLAS.
  * Mantém o mapa como protagonista em 100% da viewport sobre o oceano batimétrico,
- * posicionando controles e painel contextual sem obstruir a área central.
+ * deixando o ContextPanel livre para se ancorar diretamente ao estado clicado.
  */
 export function AtlasShell({ children }: AtlasShellProps) {
-  const { width } = useWindowDimensions();
-  const isWide = width >= 900;
-
   return (
     <View style={styles.root}>
       {/* Camada do mapa em tela cheia */}
       <View style={styles.mapCanvas}>{children}</View>
+
+      {/* Camada do painel contextual ancorado ao estado selecionado */}
+      <View style={styles.panelLayer} pointerEvents="box-none">
+        <ContextPanel />
+      </View>
 
       {/* Overlays flutuantes (pointerEvents="box-none" preserva interação com o mapa) */}
       <SafeAreaView style={styles.overlay} pointerEvents="box-none">
@@ -36,13 +38,6 @@ export function AtlasShell({ children }: AtlasShellProps) {
           <View style={styles.searchWrap} pointerEvents="box-none">
             <SearchBar />
           </View>
-        </View>
-
-        <View
-          style={[styles.middleArea, isWide ? styles.middleWide : styles.middleCompact]}
-          pointerEvents="box-none"
-        >
-          <ContextPanel />
         </View>
 
         <View style={styles.bottomRow} pointerEvents="box-none">
@@ -62,10 +57,18 @@ const styles = StyleSheet.create({
   mapCanvas: {
     ...StyleSheet.absoluteFill,
   },
+  panelLayer: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'flex-end',
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: 72,
+    zIndex: 20,
+  },
   overlay: {
     flex: 1,
     padding: Spacing.lg,
     justifyContent: 'space-between',
+    zIndex: 30,
   },
   topRow: {
     flexDirection: 'row',
@@ -82,18 +85,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 220,
     alignItems: 'flex-end',
-  },
-  middleArea: {
-    flex: 1,
-    paddingVertical: Spacing.md,
-  },
-  middleWide: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  middleCompact: {
-    alignItems: 'center',
-    justifyContent: 'flex-end',
   },
   bottomRow: {
     flexDirection: 'row',

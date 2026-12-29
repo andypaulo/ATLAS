@@ -1,5 +1,6 @@
 import { ArrowLeft, Landmark, MapPin, Sparkles, Users, X } from 'lucide-react-native';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { getFadeExiting, getPanelEntering, getStaggeredItemEntering } from '@/animations/presets';
@@ -9,21 +10,33 @@ import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_REGIONS } from '@/data/regions/brazil-regions';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
+import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
+import { computePanelAnchor } from '@/features/geography/screen-anchor';
 import { MiniLocatorMap } from '@/features/state-details/mini-locator-map';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
 import { formatAreaKm2, formatDensity, formatPopulation } from '@/utils/format';
 
+const WIDE_BREAKPOINT = 900;
+const ANCHORED_PANEL_WIDTH = 340;
+
 /**
- * Painel contextual completo do território selecionado.
- * Visível apenas quando há uma unidade federativa selecionada.
+ * Painel contextual ancorado à direita do território selecionado (com inversão
+ * automática para a esquerda quando próximo da borda leste), acompanhando zoom e pan.
+ * Em telas estreitas (< 900px), atua como card compacto inferior.
  */
 export function ContextPanel() {
+  const { width, height } = useWindowDimensions();
+  const isWide = width >= WIDE_BREAKPOINT;
+
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const camera = useAtlasStore((s) => s.camera);
   const historyLength = useAtlasStore((s) => s.history.length);
   const selectState = useAtlasStore((s) => s.selectState);
   const goBack = useAtlasStore((s) => s.goBack);
   const reducedMotion = useReducedMotionPreference();
+
+  const territories = useMemo(() => getProjectedBrazilStates(), []);
 
   if (!selectedStateId) return null;
   const state = BRAZIL_STATES[selectedStateId];
@@ -31,15 +44,51 @@ export function ContextPanel() {
 
   const region = BRAZIL_REGIONS.find((r) => r.id === state.regionId);
   const flagSource = BRAZIL_STATE_FLAGS[state.id];
+  const territory = territories.find((t) => t.id === selectedStateId);
+  const maxPanelHeight = Math.min(440, Math.max(280, height - 160));
+
+  const anchor =
+    isWide && territory
+      ? computePanelAnchor(
+          territory.bounds,
+          territory.centroid,
+          { width, height },
+          camera,
+          ANCHORED_PANEL_WIDTH,
+          maxPanelHeight,
+        )
+      : null;
 
   return (
     <Animated.View
       key={state.id}
       entering={getPanelEntering(reducedMotion)}
       exiting={getFadeExiting(reducedMotion)}
-      style={styles.animatedWrap}
+      style={[
+        styles.animatedWrap,
+        anchor
+          ? {
+              position: 'absolute',
+              left: anchor.left,
+              top: anchor.top,
+              width: ANCHORED_PANEL_WIDTH,
+              maxHeight: maxPanelHeight,
+            }
+          : styles.compactWrap,
+      ]}
     >
-      <SurfacePanel style={styles.panel}>
+      <SurfacePanel style={[styles.panel, { maxHeight: maxPanelHeight }]}>
+        {/* Seta visual vinculando o painel ao estado selecionado */}
+        {anchor && (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.pointer,
+              { top: anchor.pointerTop },
+              anchor.side === 'right' ? styles.pointerLeftEdge : styles.pointerRightEdge,
+            ]}
+          />
+        )}
       {/* Cabeçalho fixo do painel */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
@@ -178,15 +227,35 @@ export function ContextPanel() {
 
 const styles = StyleSheet.create({
   animatedWrap: {
+    zIndex: 25,
+  },
+  compactWrap: {
     width: '100%',
     maxWidth: 368,
-    maxHeight: '100%',
+    alignSelf: 'center',
   },
   panel: {
     width: '100%',
-    maxHeight: '100%',
     padding: Spacing.lg,
     gap: Spacing.md,
+  },
+  pointer: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderColor: Palette.surface.border,
+    transform: [{ rotate: '45deg' }],
+  },
+  pointerLeftEdge: {
+    left: -6,
+    borderLeftWidth: 1,
+    borderBottomWidth: 1,
+  },
+  pointerRightEdge: {
+    right: -6,
+    borderRightWidth: 1,
+    borderTopWidth: 1,
   },
   header: {
     flexDirection: 'row',

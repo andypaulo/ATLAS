@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
+import { computePanelAnchor, viewBoxToScreen } from '@/features/geography/screen-anchor';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { formatAreaKm2, formatDensity, formatPopulation, normalizeText } from '@/utils/format';
 
@@ -133,5 +134,48 @@ describe('Store global (useAtlasStore)', () => {
     store.setCamera({ translateX: 40, translateY: -20 });
     store.resetCamera();
     expect(useAtlasStore.getState().camera).toEqual({ scale: 1, translateX: 0, translateY: 0 });
+  });
+});
+
+describe('Ancoragem do painel contextual (screen-anchor)', () => {
+  const viewport = { width: 1440, height: 900 };
+  const baseCamera = { scale: 1, translateX: 0, translateY: 0 };
+
+  it('posiciona à direita quando há espaço livre e acompanha pan', () => {
+    const anchor = computePanelAnchor(
+      { x: 200, y: 200, width: 100, height: 100 },
+      [250, 250],
+      viewport,
+      baseCamera,
+      340,
+      400,
+    );
+    expect(anchor.side).toBe('right');
+    const [rightEdge] = viewBoxToScreen(300, 250, viewport, baseCamera);
+    expect(anchor.left).toBeCloseTo(rightEdge + 20, 4);
+
+    const panned = computePanelAnchor(
+      { x: 200, y: 200, width: 100, height: 100 },
+      [250, 250],
+      viewport,
+      { scale: 1, translateX: 60, translateY: 0 },
+      340,
+      400,
+    );
+    expect(panned.left).toBeCloseTo(anchor.left + 60, 4);
+  });
+
+  it('inverte automaticamente para a esquerda em estados próximos da borda leste', () => {
+    const anchor = computePanelAnchor(
+      { x: 760, y: 220, width: 80, height: 60 },
+      [800, 250],
+      viewport,
+      baseCamera,
+      340,
+      400,
+    );
+    expect(anchor.side).toBe('left');
+    const [leftEdge] = viewBoxToScreen(760, 250, viewport, baseCamera);
+    expect(anchor.left).toBeCloseTo(leftEdge - 20 - 340, 4);
   });
 });
