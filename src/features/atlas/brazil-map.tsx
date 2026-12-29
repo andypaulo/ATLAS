@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedProps,
@@ -24,11 +24,13 @@ import Svg, {
 import { getFadeExiting, getTooltipEntering } from '@/animations/presets';
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
+import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import {
   BRAZIL_VIEWBOX,
   getProjectedBrazilStates,
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
+import { computeFocusCamera } from '@/features/geography/screen-anchor';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Palette, Radii, Spacing, Typography } from '@/styles/tokens';
 
@@ -54,6 +56,7 @@ function getTerritoryFill(
  * - Zoom & Pan fluidos via Gestures + wheel (web), sem bloquear seleção por toque/clique.
  */
 export function BrazilMap() {
+  const { width, height } = useWindowDimensions();
   const territories = useMemo(() => getProjectedBrazilStates(), []);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
@@ -142,15 +145,32 @@ export function BrazilMap() {
   }, [entranceOpacity, entranceScale, reducedMotion]);
 
   useEffect(() => {
+    // Movimenta a câmera suavemente até o centro do estado selecionado
+    if (!selectedTerritory) {
+      setCamera({ scale: 1, translateX: 0, translateY: 0 });
+      return;
+    }
+    const target = computeFocusCamera(selectedTerritory.bounds, selectedTerritory.centroid, {
+      width,
+      height,
+    });
+    setCamera(target);
+  }, [height, selectedTerritory, setCamera, width]);
+
+  useEffect(() => {
     if (reducedMotion) {
       camX.value = camera.translateX;
       camY.value = camera.translateY;
       camScale.value = camera.scale;
       return;
     }
-    camX.value = withSpring(camera.translateX, MotionTokens.spring.camera);
-    camY.value = withSpring(camera.translateY, MotionTokens.spring.camera);
-    camScale.value = withSpring(camera.scale, MotionTokens.spring.camera);
+    const timing = {
+      duration: MotionTokens.duration.slow,
+      easing: MotionTokens.easing.emphasized,
+    };
+    camX.value = withTiming(camera.translateX, timing);
+    camY.value = withTiming(camera.translateY, timing);
+    camScale.value = withTiming(camera.scale, timing);
   }, [camScale, camX, camY, camera.scale, camera.translateX, camera.translateY, reducedMotion]);
 
   useEffect(() => {
@@ -283,6 +303,7 @@ export function BrazilMap() {
               {territories.map((territory) => {
                 const isHovered = hoveredStateId === territory.id;
                 const isSelected = selectedStateId === territory.id;
+                const isOtherSelected = selectedStateId !== null && !isSelected;
                 const isRegionDimmed =
                   activeRegionId !== null && territory.meta.regionId !== activeRegionId;
                 const isRegionFocused =
@@ -301,12 +322,13 @@ export function BrazilMap() {
                     key={territory.id}
                     d={territory.d}
                     fill={getTerritoryFill(territory, isHovered, isRegionFocused)}
-                    fillOpacity={isRegionDimmed && !isSelected ? 0.32 : 1}
+                    fillOpacity={isRegionDimmed && !isSelected ? 0.3 : isOtherSelected ? 0.56 : 1}
                     stroke={
                       isHovered && !isSelected
                         ? Palette.territory.borderHover
                         : Palette.territory.border
                     }
+                    strokeOpacity={isOtherSelected ? 0.55 : 1}
                     strokeWidth={territory.id === '53' ? 1.4 : isHovered && !isSelected ? 1.6 : 0.9}
                     strokeLinejoin="round"
                     onPress={() => selectState(territory.id)}
@@ -351,7 +373,15 @@ export function BrazilMap() {
                     />
                   </G>
                 </G>
-                {/* Halo branco + borda de foco nítida sobre a bandeira */}
+                {/* Contorno luminoso discreto + halo branco + borda de foco nítida */}
+                <Path
+                  d={selectedTerritory.d}
+                  fill="none"
+                  stroke={Palette.accent.primary}
+                  strokeWidth={6.5}
+                  strokeOpacity={0.28}
+                  strokeLinejoin="round"
+                />
                 <Path
                   d={selectedTerritory.d}
                   fill="none"
@@ -366,6 +396,43 @@ export function BrazilMap() {
                   strokeWidth={1.6}
                   strokeLinejoin="round"
                 />
+              </G>
+            )}
+
+            {/* Elementos cartográficos progressivos no estado em foco (capital) */}
+            {selectedTerritory && BRAZIL_STATES[selectedTerritory.id] && (
+              <G pointerEvents="none">
+                <Circle
+                  cx={selectedTerritory.centroid[0]}
+                  cy={selectedTerritory.centroid[1] + (selectedTerritory.id === '53' ? 0 : 12)}
+                  r={2.8}
+                  fill={Palette.accent.primary}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.4}
+                />
+                <SvgText
+                  x={selectedTerritory.centroid[0]}
+                  y={selectedTerritory.centroid[1] + (selectedTerritory.id === '53' ? 14 : 23)}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth={2.8}
+                  strokeLinejoin="round"
+                  fontSize={7.5}
+                  fontWeight="700"
+                  textAnchor="middle"
+                >
+                  {BRAZIL_STATES[selectedTerritory.id].capital}
+                </SvgText>
+                <SvgText
+                  x={selectedTerritory.centroid[0]}
+                  y={selectedTerritory.centroid[1] + (selectedTerritory.id === '53' ? 14 : 23)}
+                  fill={Palette.text.primary}
+                  fontSize={7.5}
+                  fontWeight="700"
+                  textAnchor="middle"
+                >
+                  {BRAZIL_STATES[selectedTerritory.id].capital}
+                </SvgText>
               </G>
             )}
 

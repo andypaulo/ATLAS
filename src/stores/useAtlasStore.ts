@@ -6,6 +6,7 @@
 
 import { create } from 'zustand';
 
+import { clampCamera, MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from '@/features/geography/screen-anchor';
 import type { CameraState, GeographicScale, NavigationEntry } from '@/types/geography';
 
 const INITIAL_CAMERA: CameraState = {
@@ -13,9 +14,6 @@ const INITIAL_CAMERA: CameraState = {
   translateX: 0,
   translateY: 0,
 };
-
-const MIN_ZOOM = 0.8;
-const MAX_ZOOM = 6;
 
 interface AtlasStore {
   scale: GeographicScale;
@@ -76,20 +74,35 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
 
   setCamera: (patch) =>
     set((state) => ({
-      camera: {
+      camera: clampCamera({
         ...state.camera,
         ...patch,
-        scale: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, patch.scale ?? state.camera.scale)),
-      },
+      }),
     })),
 
   zoomBy: (factor) =>
-    set((state) => ({
-      camera: {
-        ...state.camera,
-        scale: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, state.camera.scale * factor)),
-      },
-    })),
+    set((state) => {
+      const prev = state.camera;
+      const nextScale = Math.min(MAX_CAMERA_ZOOM, Math.max(MIN_CAMERA_ZOOM, prev.scale * factor));
+      if (nextScale <= 1) {
+        return { camera: { scale: nextScale, translateX: 0, translateY: 0 } };
+      }
+
+      // Ao afastar (zoom out), puxa o deslocamento proporcionalmente para o centro
+      // evitando que o mapa fique preso fora da tela após explorar as bordas.
+      const retractRatio =
+        factor < 1 && prev.scale > 1
+          ? Math.min(1, (nextScale - 1) / (prev.scale - 1))
+          : 1;
+
+      return {
+        camera: clampCamera({
+          scale: nextScale,
+          translateX: prev.translateX * retractRatio,
+          translateY: prev.translateY * retractRatio,
+        }),
+      };
+    }),
 
   resetCamera: () => set({ camera: INITIAL_CAMERA }),
 

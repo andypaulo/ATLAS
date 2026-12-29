@@ -25,6 +25,66 @@ const MARGIN_X = 16;
 const SAFE_TOP = 76;
 const SAFE_BOTTOM = 72;
 
+export const MIN_CAMERA_ZOOM = 0.9;
+export const MAX_CAMERA_ZOOM = 6;
+
+/**
+ * Limita translação proporcionalmente ao zoom para que o mapa nunca saia da tela
+ * e retorne suavemente ao centro ao afastar (zoom out).
+ */
+export function clampCamera(camera: CameraState): CameraState {
+  const scale = Math.min(MAX_CAMERA_ZOOM, Math.max(MIN_CAMERA_ZOOM, camera.scale));
+  if (scale <= 1) {
+    return { scale, translateX: 0, translateY: 0 };
+  }
+  const maxOffsetX = (scale - 1) * 460;
+  const maxOffsetY = (scale - 1) * 380;
+  return {
+    scale,
+    translateX: Math.min(maxOffsetX, Math.max(-maxOffsetX, camera.translateX)),
+    translateY: Math.min(maxOffsetY, Math.max(-maxOffsetY, camera.translateY)),
+  };
+}
+
+/**
+ * Calcula a câmera cinematográfica para centralizar suavemente um estado na viewport,
+ * ajustando o zoom proporcionalmente ao tamanho do território (ex: AM suave, DF próximo).
+ */
+export function computeFocusCamera(
+  bounds: Bounds,
+  centroid: [number, number],
+  viewport: Viewport,
+): CameraState {
+  const fitScale = Math.min(
+    viewport.width / BRAZIL_VIEWBOX.width,
+    viewport.height / BRAZIL_VIEWBOX.height,
+  );
+  const offsetX = (viewport.width - BRAZIL_VIEWBOX.width * fitScale) / 2;
+  const offsetY = (viewport.height - BRAZIL_VIEWBOX.height * fitScale) / 2;
+
+  const stateW = Math.max(12, bounds.width);
+  const stateH = Math.max(12, bounds.height);
+  const fitRatio = Math.min(
+    (BRAZIL_VIEWBOX.width * 0.42) / stateW,
+    (BRAZIL_VIEWBOX.height * 0.42) / stateH,
+  );
+  const scale = Math.min(2.6, Math.max(1.4, fitRatio));
+
+  const baseX = offsetX + centroid[0] * fitScale;
+  const baseY = offsetY + centroid[1] * fitScale;
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+
+  // Desloca levemente para a esquerda em telas largas para abrir respiro ao painel à direita
+  const focusBiasX = viewport.width >= 900 ? -viewport.width * 0.08 : 0;
+
+  return clampCamera({
+    scale,
+    translateX: focusBiasX - (baseX - cx) * scale,
+    translateY: -(baseY - cy) * scale,
+  });
+}
+
 /**
  * Converte um ponto do viewBox SVG (960×820, xMidYMid meet) para coordenadas reais
  * da viewport, respeitando a transformação de câmera (origem central no React Native).

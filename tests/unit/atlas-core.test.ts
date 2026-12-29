@@ -5,7 +5,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
-import { computePanelAnchor, viewBoxToScreen } from '@/features/geography/screen-anchor';
+import {
+  clampCamera,
+  computeFocusCamera,
+  computePanelAnchor,
+  viewBoxToScreen,
+} from '@/features/geography/screen-anchor';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { formatAreaKm2, formatDensity, formatPopulation, normalizeText } from '@/utils/format';
 
@@ -123,17 +128,39 @@ describe('Store global (useAtlasStore)', () => {
     expect(useAtlasStore.getState().activeRegionId).toBe('sudeste');
   });
 
-  it('limita o zoom entre 0.8 e 6 e reseta a câmera', () => {
+  it('limita o zoom entre 0.9 e 6, retorna ao centro no zoom out e reseta a câmera', () => {
     const store = useAtlasStore.getState();
     store.zoomBy(100);
     expect(useAtlasStore.getState().camera.scale).toBe(6);
 
-    store.zoomBy(0.01);
-    expect(useAtlasStore.getState().camera.scale).toBe(0.8);
+    // Simula usuário explorando a ponta do mapa e afastando de volta
+    store.setCamera({ translateX: 1000, translateY: 800 });
+    store.zoomBy(0.5); // scale -> 3
+    expect(Math.abs(useAtlasStore.getState().camera.translateX)).toBeLessThan(1000);
+    store.zoomBy(0.1); // scale -> 0.9 (abaixo de 1 sempre centraliza)
+    expect(useAtlasStore.getState().camera).toEqual({ scale: 0.9, translateX: 0, translateY: 0 });
 
-    store.setCamera({ translateX: 40, translateY: -20 });
     store.resetCamera();
     expect(useAtlasStore.getState().camera).toEqual({ scale: 1, translateX: 0, translateY: 0 });
+  });
+});
+
+describe('Câmera cinematográfica e clamping', () => {
+  it('clampCamera centraliza o mapa quando scale <= 1', () => {
+    expect(clampCamera({ scale: 1, translateX: 500, translateY: -300 })).toEqual({
+      scale: 1,
+      translateX: 0,
+      translateY: 0,
+    });
+  });
+
+  it('computeFocusCamera enquadra estados com zoom proporcional e limitado', () => {
+    const viewport = { width: 1440, height: 900 };
+    const smallDf = computeFocusCamera({ x: 568, y: 417, width: 17, height: 10 }, [577, 422], viewport);
+    const largeAm = computeFocusCamera({ x: 116, y: 102, width: 317, height: 217 }, [275, 211], viewport);
+    expect(smallDf.scale).toBe(2.6);
+    expect(largeAm.scale).toBeGreaterThanOrEqual(1.4);
+    expect(largeAm.scale).toBeLessThan(smallDf.scale);
   });
 });
 
