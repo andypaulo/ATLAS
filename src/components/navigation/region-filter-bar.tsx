@@ -41,7 +41,7 @@ export function RegionFilterBar() {
               onPress={() => selectRegion(isActive ? null : region.id)}
               style={[styles.chip, isActive && styles.chipActive]}
             >
-              <View style={[styles.dot, { backgroundColor: region.hoverColor }]} />
+              <View style={[styles.dot, { backgroundColor: region.color }]} />
               <Text style={[styles.label, isActive && styles.labelActive]}>{region.name}</Text>
             </Pressable>
           );

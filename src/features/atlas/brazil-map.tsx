@@ -8,10 +8,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, {
+  Circle,
   ClipPath,
   Defs,
   Ellipse,
   G,
+  Line,
   Path,
   Rect,
   Image as SvgImage,
@@ -225,19 +227,39 @@ export function BrazilMap() {
                     key={territory.id}
                     d={territory.d}
                     fill={getTerritoryFill(territory, isHovered, isRegionFocused)}
-                    fillOpacity={isRegionDimmed && !isSelected ? 0.38 : 1}
+                    fillOpacity={isRegionDimmed && !isSelected ? 0.32 : 1}
                     stroke={
                       isHovered && !isSelected
                         ? Palette.territory.borderHover
                         : Palette.territory.border
                     }
-                    strokeWidth={isHovered && !isSelected ? 2 : 1.5}
+                    strokeWidth={territory.id === '53' ? 1.4 : isHovered && !isSelected ? 1.6 : 0.9}
                     strokeLinejoin="round"
                     onPress={() => selectState(territory.id)}
                     {...hoverProps}
                   />
                 );
               })}
+
+              {/* Área ampliada de toque/clique para o Distrito Federal (53) */}
+              {territories
+                .filter((t) => t.id === '53')
+                .map((df) => (
+                  <Circle
+                    key="df-hit-target"
+                    cx={df.centroid[0]}
+                    cy={df.centroid[1]}
+                    r={12}
+                    fill="transparent"
+                    onPress={() => selectState('53')}
+                    {...(Platform.OS === 'web'
+                      ? ({
+                          onPointerEnter: () => setHoveredState('53'),
+                          onPointerLeave: () => setHoveredState(null),
+                        } as Record<string, unknown>)
+                      : {})}
+                  />
+                ))}
             </G>
 
             {/* Bandeira oficial recortada no formato exato do território (APENAS SELECTED) */}
@@ -257,8 +279,8 @@ export function BrazilMap() {
                 <Path
                   d={selectedTerritory.d}
                   fill="none"
-                  stroke={Palette.territory.border}
-                  strokeWidth={3.5}
+                  stroke="#FFFFFF"
+                  strokeWidth={3.2}
                   strokeLinejoin="round"
                 />
                 <Path
@@ -275,22 +297,35 @@ export function BrazilMap() {
             <G pointerEvents="none">
               {territories.map((territory) => {
                 const [cx, cy] = territory.centroid;
+                const isDF = territory.id === '53';
                 const isSmall = SMALL_LABEL_IDS.has(territory.id);
                 const isSelected = selectedStateId === territory.id;
                 const isRegionDimmed =
                   activeRegionId !== null && territory.meta.regionId !== activeRegionId;
+                const labelX = isDF ? cx + 24 : cx;
+                const labelY = isDF ? cy - 6 : cy + 3.5;
 
                 return (
                   <G key={`label-${territory.id}`} opacity={isRegionDimmed && !isSelected ? 0.35 : 1}>
-                    {isSelected && (
+                    {isDF && (
+                      <Line
+                        x1={cx + 6}
+                        y1={cy - 1}
+                        x2={labelX - 9}
+                        y2={labelY - 3}
+                        stroke={Palette.territory.border}
+                        strokeWidth={0.9}
+                      />
+                    )}
+                    {(isSelected || isDF) && (
                       <SvgText
-                        x={cx}
-                        y={cy + 3.5}
+                        x={labelX}
+                        y={labelY}
                         fill="none"
                         stroke="#FFFFFF"
-                        strokeWidth={3.5}
+                        strokeWidth={3.2}
                         strokeLinejoin="round"
-                        fontSize={isSmall ? 9 : 11.5}
+                        fontSize={isDF ? 9.5 : isSmall ? 9 : 11.5}
                         fontWeight="800"
                         textAnchor="middle"
                         letterSpacing={0.6}
@@ -299,11 +334,11 @@ export function BrazilMap() {
                       </SvgText>
                     )}
                     <SvgText
-                      x={cx}
-                      y={cy + 3.5}
-                      fill={isSelected ? Palette.text.primary : Palette.text.secondary}
-                      fontSize={isSmall ? (isSelected ? 9 : 8.5) : isSelected ? 11.5 : 11}
-                      fontWeight={isSelected ? '800' : '600'}
+                      x={labelX}
+                      y={labelY}
+                      fill={isSelected || isDF ? Palette.text.primary : Palette.text.secondary}
+                      fontSize={isDF ? 9.5 : isSmall ? (isSelected ? 9 : 8.5) : isSelected ? 11.5 : 11}
+                      fontWeight={isSelected || isDF ? '800' : '600'}
                       textAnchor="middle"
                       letterSpacing={0.6}
                     >

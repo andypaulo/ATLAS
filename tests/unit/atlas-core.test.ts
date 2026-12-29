@@ -57,7 +57,24 @@ describe('Motor cartográfico (TopoJSON -> d3-geo)', () => {
       expect(Number.isFinite(t.centroid[1])).toBe(true);
       expect(t.bounds.width).toBeGreaterThan(0);
       expect(t.bounds.height).toBeGreaterThan(0);
+      // Garante que nenhuma UF foi invertida pelo winding order do d3-geo
+      expect(t.bounds.width).toBeLessThan(450);
     }
+
+    const byId = Object.fromEntries(territories.map((t) => [t.id, t]));
+    // Posições geográficas reais: RR ao norte de RS; AC a oeste de RN
+    expect(byId['14'].centroid[1]).toBeLessThan(byId['43'].centroid[1]);
+    expect(byId['12'].centroid[0]).toBeLessThan(byId['24'].centroid[0]);
+    // Distrito Federal (53) presente, dentro do bounding box de Goiás (52) e renderizado por cima
+    const go = byId['52'];
+    const df = byId['53'];
+    expect(df.centroid[0]).toBeGreaterThan(go.bounds.x);
+    expect(df.centroid[0]).toBeLessThan(go.bounds.x + go.bounds.width);
+    expect(df.centroid[1]).toBeGreaterThan(go.bounds.y);
+    expect(df.centroid[1]).toBeLessThan(go.bounds.y + go.bounds.height);
+    expect(territories.findIndex((t) => t.id === '53')).toBeGreaterThan(
+      territories.findIndex((t) => t.id === '52'),
+    );
   });
 });
 
