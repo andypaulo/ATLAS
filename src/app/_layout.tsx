@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
+import { initClarity } from '@/utils/clarity';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -14,6 +15,7 @@ export default function RootLayout() {
   const { palette, isDark } = useAtlasTheme();
 
   useEffect(() => {
+    initClarity();
     SplashScreen.hideAsync();
   }, []);
 
