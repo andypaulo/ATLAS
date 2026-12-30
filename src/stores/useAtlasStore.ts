@@ -7,6 +7,7 @@
 import { create } from 'zustand';
 
 import { clampCamera, MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from '@/features/geography/screen-anchor';
+import type { ThemeMode } from '@/styles/tokens';
 import type { CameraState, GeographicScale, NavigationEntry } from '@/types/geography';
 
 const INITIAL_CAMERA: CameraState = {
@@ -23,6 +24,8 @@ interface AtlasStore {
   searchQuery: string;
   camera: CameraState;
   history: NavigationEntry[];
+  /** null = segue automaticamente a preferência do sistema/navegador. */
+  themeOverride: ThemeMode | null;
 
   selectState: (stateId: string | null) => void;
   setHoveredState: (stateId: string | null) => void;
@@ -32,6 +35,7 @@ interface AtlasStore {
   zoomBy: (factor: number) => void;
   resetCamera: () => void;
   goBack: () => void;
+  setThemeOverride: (mode: ThemeMode | null) => void;
 }
 
 export const useAtlasStore = create<AtlasStore>((set, get) => ({
@@ -42,6 +46,7 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
   searchQuery: '',
   camera: INITIAL_CAMERA,
   history: [],
+  themeOverride: null,
 
   selectState: (stateId) => {
     const { scale, activeRegionId, selectedStateId, history } = get();
@@ -118,4 +123,6 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
       history: history.slice(0, -1),
     });
   },
+
+  setThemeOverride: (themeOverride) => set({ themeOverride }),
 }));

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomControls } from '@/components/layout/bottom-controls';
@@ -7,7 +7,8 @@ import { ContextPanel } from '@/components/layout/context-panel';
 import { HeaderBar } from '@/components/layout/header-bar';
 import { SearchBar } from '@/components/layout/search-bar';
 import { RegionFilterBar } from '@/components/navigation/region-filter-bar';
-import { Palette, Spacing } from '@/styles/tokens';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
+import { Spacing } from '@/styles/tokens';
 
 interface AtlasShellProps {
   children: ReactNode;
@@ -19,13 +20,20 @@ interface AtlasShellProps {
  * deixando o ContextPanel livre para se ancorar diretamente ao estado clicado.
  */
 export function AtlasShell({ children }: AtlasShellProps) {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 900;
+  const { palette } = useAtlasTheme();
+
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: palette.ocean.base }]}>
       {/* Camada do mapa em tela cheia */}
       <View style={styles.mapCanvas}>{children}</View>
 
       {/* Camada do painel contextual ancorado ao estado selecionado */}
-      <View style={styles.panelLayer} pointerEvents="box-none">
+      <View
+        style={[styles.panelLayer, !isWide && styles.panelLayerMobile]}
+        pointerEvents="box-none"
+      >
         <ContextPanel />
       </View>
 
@@ -52,7 +60,6 @@ export function AtlasShell({ children }: AtlasShellProps) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Palette.ocean.base,
   },
   mapCanvas: {
     ...StyleSheet.absoluteFill,
@@ -63,6 +70,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: 72,
     zIndex: 20,
+  },
+  panelLayerMobile: {
+    paddingBottom: 116,
   },
   overlay: {
     flex: 1,

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, type PressableProps, type ViewStyle } from 'react-native';
 
-import { Palette, Radii } from '@/styles/tokens';
+import { useAtlasTheme } from '@/hooks/use-atlas-theme';
+import { Radii } from '@/styles/tokens';
 
 interface IconButtonProps extends Omit<PressableProps, 'style'> {
   children: ReactNode;
@@ -11,12 +12,17 @@ interface IconButtonProps extends Omit<PressableProps, 'style'> {
 
 /** Botão compacto com feedback tátil para controles de mapa e navegação. */
 export function IconButton({ children, active = false, style, ...rest }: IconButtonProps) {
+  const { palette } = useAtlasTheme();
+
   return (
     <Pressable
       accessibilityRole="button"
       style={({ pressed }) => [
         styles.button,
-        active && styles.active,
+        {
+          backgroundColor: active ? palette.accent.primarySoft : palette.surface.panel,
+          borderColor: active ? palette.accent.primary : palette.surface.border,
+        },
         pressed && styles.pressed,
         style,
       ]}
@@ -34,13 +40,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Palette.surface.panel,
     borderWidth: 1,
-    borderColor: Palette.surface.border,
-  },
-  active: {
-    backgroundColor: Palette.accent.primarySoft,
-    borderColor: Palette.accent.primary,
   },
   pressed: {
     opacity: 0.72,

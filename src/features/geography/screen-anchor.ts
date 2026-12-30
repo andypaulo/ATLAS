@@ -27,6 +27,88 @@ const SAFE_BOTTOM = 72;
 
 export const MIN_CAMERA_ZOOM = 0.9;
 export const MAX_CAMERA_ZOOM = 6;
+/** Abaixo deste zoom, o mapa transiciona da escala Brasil (27 UFs) para América do Sul. */
+export const CONTINENT_SCALE_THRESHOLD = 1.28;
+export const TO_CONTINENT_THRESHOLD = 1.24;
+export const TO_COUNTRY_THRESHOLD = 1.34;
+/** Faixa contínua de zoom em que os 27 estados se unificam progressivamente em 1 célula. */
+export const UNIFY_START_SCALE = 1.48;
+export const UNIFY_END_SCALE = 1.12;
+
+/**
+ * Retorna o progresso contínuo (0 = 27 estados divididos, 1 = Brasil unificado)
+ * diretamente vinculado ao zoom atual da câmera. Totalmente reversível.
+ */
+export function computeUnificationProgress(
+  scale: number,
+  hasSelectedState: boolean,
+): number {
+  if (hasSelectedState) return 0;
+  const raw = (UNIFY_START_SCALE - scale) / (UNIFY_START_SCALE - UNIFY_END_SCALE);
+  return Math.min(1, Math.max(0, raw));
+}
+
+/**
+ * Calcula zoom ancorado na posição exata do cursor para que o ponto geográfico
+ * sob o mouse permaneça imóvel enquanto a câmera aproxima ou afasta.
+ */
+export function computeZoomAtPoint(
+  prev: CameraState,
+  factor: number,
+  pointerX: number,
+  pointerY: number,
+  viewport: Viewport,
+): CameraState {
+  const nextScale = Math.min(MAX_CAMERA_ZOOM, Math.max(MIN_CAMERA_ZOOM, prev.scale * factor));
+  if (nextScale <= 1) {
+    return { scale: nextScale, translateX: 0, translateY: 0 };
+  }
+
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+  const relX = pointerX - cx;
+  const relY = pointerY - cy;
+  const ratio = nextScale / prev.scale;
+
+  return clampCamera({
+    scale: nextScale,
+    translateX: relX - (relX - prev.translateX) * ratio,
+    translateY: relY - (relY - prev.translateY) * ratio,
+  });
+}
+
+/**
+ * Calcula a câmera inicial com enfoque no Brasil inteiro dentro da viewport.
+ */
+export function computeBrazilOverviewCamera(
+  bounds: Bounds,
+  centroid: [number, number],
+  viewport: Viewport,
+): CameraState {
+  const fitScale = Math.min(
+    viewport.width / BRAZIL_VIEWBOX.width,
+    viewport.height / BRAZIL_VIEWBOX.height,
+  );
+  const offsetX = (viewport.width - BRAZIL_VIEWBOX.width * fitScale) / 2;
+  const offsetY = (viewport.height - BRAZIL_VIEWBOX.height * fitScale) / 2;
+
+  const targetScale = Math.min(
+    (BRAZIL_VIEWBOX.width * 0.84) / Math.max(1, bounds.width),
+    (BRAZIL_VIEWBOX.height * 0.84) / Math.max(1, bounds.height),
+  );
+  const scale = Math.min(2.2, Math.max(1.55, targetScale));
+
+  const baseX = offsetX + centroid[0] * fitScale;
+  const baseY = offsetY + centroid[1] * fitScale;
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+
+  return clampCamera({
+    scale,
+    translateX: -(baseX - cx) * scale,
+    translateY: -(baseY - cy) * scale,
+  });
+}
 
 /**
  * Limita translação proporcionalmente ao zoom para que o mapa nunca saia da tela
@@ -75,13 +157,15 @@ export function computeFocusCamera(
   const cx = viewport.width / 2;
   const cy = viewport.height / 2;
 
-  // Desloca levemente para a esquerda em telas largas para abrir respiro ao painel à direita
+  // Desloca levemente para a esquerda em telas largas (painel à direita)
+  // e para cima no mobile (bottom sheet compacto na base).
   const focusBiasX = viewport.width >= 900 ? -viewport.width * 0.08 : 0;
+  const focusBiasY = viewport.width < 900 ? -viewport.height * 0.14 : 0;
 
   return clampCamera({
     scale,
     translateX: focusBiasX - (baseX - cx) * scale,
-    translateY: -(baseY - cy) * scale,
+    translateY: focusBiasY - (baseY - cy) * scale,
   });
 }
 

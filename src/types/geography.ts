@@ -1,9 +1,24 @@
+import type { Geometry } from 'geojson';
+
 /**
  * Contratos geográficos e de estado visual do ATLAS.
  * Projetados para escalar de UFs/Regiões (v1 Brasil) para Países, Continentes e Planeta.
  */
 
 export type GeographicScale = 'country' | 'region' | 'state' | 'continent' | 'planet';
+
+export type TerritoryType = 'state' | 'country' | 'territory';
+
+export type TerritoryAvailability = 'available' | 'coming-soon';
+
+/** Modelo unificado para qualquer território renderizado na camada cartográfica. */
+export interface Territory {
+  id: string;
+  name: string;
+  type: TerritoryType;
+  availability: TerritoryAvailability;
+  geometry: Geometry;
+}
 
 export type TerritoryVisualState = 'default' | 'hover' | 'selected';
 

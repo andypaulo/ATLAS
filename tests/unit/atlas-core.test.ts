@@ -4,11 +4,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { BRAZIL_STATE_INDEX } from '@/data/states/brazil-index';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
-import { getProjectedBrazilStates } from '@/features/geography/brazil-projection';
+import {
+  getProjectedBrazilCountry,
+  getProjectedBrazilStates,
+  getProjectedSouthAmericaNeighbors,
+} from '@/features/geography/brazil-projection';
 import {
   clampCamera,
   computeFocusCamera,
   computePanelAnchor,
+  computeUnificationProgress,
+  computeZoomAtPoint,
   viewBoxToScreen,
 } from '@/features/geography/screen-anchor';
 import { useAtlasStore } from '@/stores/useAtlasStore';
@@ -81,6 +87,30 @@ describe('Motor cartográfico (TopoJSON -> d3-geo)', () => {
     expect(territories.findIndex((t) => t.id === '53')).toBeGreaterThan(
       territories.findIndex((t) => t.id === '52'),
     );
+  });
+
+  it('projeta os 11 países vizinhos e a Guiana Francesa como coming-soon', () => {
+    const neighbors = getProjectedSouthAmericaNeighbors();
+    expect(neighbors).toHaveLength(12);
+
+    const frenchGuiana = neighbors.find((n) => n.id === '254');
+    expect(frenchGuiana?.name).toBe('Guiana Francesa');
+    expect(frenchGuiana?.type).toBe('territory');
+    expect(frenchGuiana?.availability).toBe('coming-soon');
+
+    const countries = neighbors.filter((n) => n.type === 'country');
+    expect(countries).toHaveLength(11);
+    for (const n of neighbors) {
+      expect(n.availability).toBe('coming-soon');
+      expect(n.d.startsWith('M')).toBe(true);
+      expect(Number.isFinite(n.centroid[0])).toBe(true);
+      expect(Number.isFinite(n.centroid[1])).toBe(true);
+    }
+
+    const brCountry = getProjectedBrazilCountry();
+    expect(brCountry.id).toBe('076');
+    expect(brCountry.name).toBe('Brasil');
+    expect(brCountry.d.startsWith('M')).toBe(true);
   });
 });
 
@@ -161,6 +191,35 @@ describe('Câmera cinematográfica e clamping', () => {
     expect(smallDf.scale).toBe(2.6);
     expect(largeAm.scale).toBeGreaterThanOrEqual(1.4);
     expect(largeAm.scale).toBeLessThan(smallDf.scale);
+  });
+
+  it('computeZoomAtPoint mantém o ponto sob o cursor fixo ao aproximar', () => {
+    const viewport = { width: 1440, height: 900 };
+    const prev = { scale: 1.5, translateX: 0, translateY: 0 };
+    const px = 900;
+    const py = 300;
+    const next = computeZoomAtPoint(prev, 1.2, px, py, viewport);
+    const cx = viewport.width / 2;
+    const cy = viewport.height / 2;
+    // Coordenada no espaço base sob o cursor antes e depois do zoom deve ser igual
+    const beforeX = (px - cx - prev.translateX) / prev.scale;
+    const afterX = (px - cx - next.translateX) / next.scale;
+    const beforeY = (py - cy - prev.translateY) / prev.scale;
+    const afterY = (py - cy - next.translateY) / next.scale;
+    expect(afterX).toBeCloseTo(beforeX, 4);
+    expect(afterY).toBeCloseTo(beforeY, 4);
+  });
+
+  it('computeUnificationProgress unifica continuamente os estados conforme o zoom out', () => {
+    expect(computeUnificationProgress(1.75, false)).toBe(0);
+    expect(computeUnificationProgress(1.48, false)).toBe(0);
+    const mid = computeUnificationProgress(1.3, false);
+    expect(mid).toBeGreaterThan(0.4);
+    expect(mid).toBeLessThan(0.6);
+    expect(computeUnificationProgress(1.12, false)).toBe(1);
+    expect(computeUnificationProgress(0.95, false)).toBe(1);
+    // Com um estado selecionado, nunca unifica
+    expect(computeUnificationProgress(1.0, true)).toBe(0);
   });
 });
 
