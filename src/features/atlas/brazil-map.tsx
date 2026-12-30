@@ -13,6 +13,7 @@ import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -33,6 +34,7 @@ import { getFadeExiting, getTooltipEntering } from '@/animations/presets';
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
+import { AtmosphereOverlay } from '@/features/atlas/atmosphere-overlay';
 import {
   BRAZIL_VIEWBOX,
   getProjectedBrazilCountry,
@@ -42,15 +44,19 @@ import {
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
 import {
-  CONTINENT_SCALE_THRESHOLD,
+  TO_CONTINENT_THRESHOLD,
+  TO_COUNTRY_THRESHOLD,
   computeBrazilOverviewCamera,
   computeFocusCamera,
+  computeZoomAtPoint,
 } from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography, type AtlasPalette } from '@/styles/tokens';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+const BORDER_DASH_LEN = 3200;
 
 /** Rótulos de estados com área reduzida usam fonte menor para evitar sobreposição. */
 const SMALL_LABEL_IDS = new Set(['53', '28', '27', '24', '25', '33', '32']);
@@ -148,7 +154,61 @@ export function BrazilMap() {
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
-  const isContinentView = !selectedStateId && camera.scale < CONTINENT_SCALE_THRESHOLD;
+  const [isContinentView, setIsContinentView] = useState(false);
+
+  const selectState = useAtlasStore((s) => s.selectState);
+  const setHoveredState = useAtlasStore((s) => s.setHoveredState);
+  const setCamera = useAtlasStore((s) => s.setCamera);
+
+  const reducedMotion = useReducedMotionPreference();
+
+  // Atmosfera (vento reativo ao scroll, nuvens laterais e desenho progressivo das bordas)
+  const windEnergy = useSharedValue(0);
+  const windDirection = useSharedValue(1);
+  const cloudProgress = useSharedValue(0);
+  const borderDrawProgress = useSharedValue(0);
+
+  const borderDrawProps = useAnimatedProps(() => ({
+    strokeDashoffset: BORDER_DASH_LEN * (1 - borderDrawProgress.value),
+  }));
+
+  // Histerese + delay coordenado com as nuvens na viagem Brasil ↔ América do Sul
+  const desiredContinent =
+    !selectedStateId &&
+    (isContinentView
+      ? camera.scale < TO_COUNTRY_THRESHOLD
+      : camera.scale < TO_CONTINENT_THRESHOLD);
+
+  useEffect(() => {
+    if (desiredContinent === isContinentView) return;
+
+    if (reducedMotion) {
+      borderDrawProgress.value = desiredContinent ? 1 : 0;
+      const instant = setTimeout(() => setIsContinentView(desiredContinent), 0);
+      return () => clearTimeout(instant);
+    }
+
+    // Dispara passagem das nuvens laterais e realiza a troca no auge (~300ms)
+    cloudProgress.value = withSequence(
+      withTiming(1, { duration: 300, easing: MotionTokens.easing.emphasized }),
+      withTiming(0, { duration: 640, easing: MotionTokens.easing.standard }),
+    );
+
+    const switchTimer = setTimeout(() => {
+      setIsContinentView(desiredContinent);
+      if (desiredContinent) {
+        borderDrawProgress.value = 0;
+        borderDrawProgress.value = withTiming(1, {
+          duration: 920,
+          easing: MotionTokens.easing.emphasized,
+        });
+      } else {
+        borderDrawProgress.value = 0;
+      }
+    }, 300);
+
+    return () => clearTimeout(switchTimer);
+  }, [borderDrawProgress, cloudProgress, desiredContinent, isContinentView, reducedMotion]);
 
   const brazilOverviewCamera = useMemo(
     () =>
@@ -158,13 +218,6 @@ export function BrazilMap() {
       }),
     [brazilCountry.bounds, brazilCountry.centroid, height, width],
   );
-
-  const selectState = useAtlasStore((s) => s.selectState);
-  const setHoveredState = useAtlasStore((s) => s.setHoveredState);
-  const setCamera = useAtlasStore((s) => s.setCamera);
-  const zoomBy = useAtlasStore((s) => s.zoomBy);
-
-  const reducedMotion = useReducedMotionPreference();
 
   const selectedTerritory = useMemo(
     () => territories.find((t) => t.id === selectedStateId) ?? null,
@@ -376,9 +429,37 @@ export function BrazilMap() {
   const webInteractionProps =
     Platform.OS === 'web'
       ? ({
-          onWheel: (e: { deltaY: number; preventDefault?: () => void }) => {
+          onWheel: (e: {
+            deltaY: number;
+            clientX?: number;
+            clientY?: number;
+            preventDefault?: () => void;
+            currentTarget?: { getBoundingClientRect?: () => DOMRect };
+          }) => {
             e.preventDefault?.();
-            zoomBy(e.deltaY < 0 ? 1.12 : 0.89);
+            const isZoomIn = e.deltaY < 0;
+            const factor = isZoomIn ? 1.09 : 0.92;
+            const current = useAtlasStore.getState().camera;
+            const rect = e.currentTarget?.getBoundingClientRect?.();
+            const pointerX = (e.clientX ?? width / 2) - (rect?.left ?? 0);
+            const pointerY = (e.clientY ?? height / 2) - (rect?.top ?? 0);
+
+            // Zoom ancorado exatamente na posição do mouse
+            const next = computeZoomAtPoint(current, factor, pointerX, pointerY, {
+              width,
+              height,
+            });
+            setCamera(next);
+
+            // Vento proporcional à velocidade de scroll (dissipa ao parar)
+            if (!reducedMotion) {
+              const speed = Math.min(1, Math.max(0.28, Math.abs(e.deltaY) / 140));
+              windDirection.value = isZoomIn ? 1 : -1;
+              windEnergy.value = withSequence(
+                withTiming(speed, { duration: 90 }),
+                withTiming(0, { duration: 380, easing: MotionTokens.easing.standard }),
+              );
+            }
           },
           onPointerDownCapture: (e: { clientX: number; clientY: number }) => {
             startPointer(e.clientX, e.clientY);
@@ -491,28 +572,38 @@ export function BrazilMap() {
                     : {};
 
                 return (
-                  <Path
-                    key={`neighbor-${neighbor.id}`}
-                    d={neighbor.d}
-                    fill={
-                      isContinentView
-                        ? isNeighborHovered
-                          ? palette.neighbor.hover
-                          : palette.surface.miniRegion
-                        : isNeighborHovered
-                          ? palette.neighbor.hover
-                          : palette.neighbor.fill
-                    }
-                    fillOpacity={isContinentView ? 1 : selectedStateId ? 0.65 : 1}
-                    stroke={
-                      isContinentView
-                        ? palette.territory.borderHover
-                        : palette.neighbor.border
-                    }
-                    strokeWidth={isContinentView ? 1.05 : 0.9}
-                    strokeLinejoin="round"
-                    {...neighborWebProps}
-                  />
+                  <G key={`neighbor-${neighbor.id}`}>
+                    <Path
+                      d={neighbor.d}
+                      fill={
+                        isContinentView
+                          ? isNeighborHovered
+                            ? palette.neighbor.hover
+                            : palette.surface.miniRegion
+                          : isNeighborHovered
+                            ? palette.neighbor.hover
+                            : palette.neighbor.fill
+                      }
+                      fillOpacity={isContinentView ? 1 : selectedStateId ? 0.65 : 1}
+                      stroke={isContinentView ? 'none' : palette.neighbor.border}
+                      strokeWidth={0.9}
+                      strokeLinejoin="round"
+                      {...neighborWebProps}
+                    />
+                    {/* Animação de desenho em tempo real das bordas na visão continental */}
+                    {isContinentView && (
+                      <AnimatedPath
+                        d={neighbor.d}
+                        fill="none"
+                        stroke={palette.territory.borderHover}
+                        strokeWidth={1.15}
+                        strokeLinejoin="round"
+                        strokeDasharray={[BORDER_DASH_LEN, BORDER_DASH_LEN]}
+                        animatedProps={borderDrawProps}
+                        pointerEvents="none"
+                      />
+                    )}
+                  </G>
                 );
               })}
             </G>
@@ -583,12 +674,7 @@ export function BrazilMap() {
                       ? palette.regions.norte.hover
                       : palette.regions.norte.fill
                   }
-                  stroke={
-                    hoveredBrazilCell
-                      ? palette.territory.borderSelected
-                      : palette.territory.borderHover
-                  }
-                  strokeWidth={hoveredBrazilCell ? 2 : 1.4}
+                  stroke="none"
                   strokeLinejoin="round"
                   onPress={() => {
                     if (isDragInProgressOrRecent()) return;
@@ -602,6 +688,21 @@ export function BrazilMap() {
                         style: { cursor: 'pointer' },
                       } as Record<string, unknown>)
                     : {})}
+                />
+                {/* Borda externa do Brasil desenhada em tempo real na escala continental */}
+                <AnimatedPath
+                  d={brazilCountry.d}
+                  fill="none"
+                  stroke={
+                    hoveredBrazilCell
+                      ? palette.territory.borderSelected
+                      : palette.territory.borderHover
+                  }
+                  strokeWidth={hoveredBrazilCell ? 2.1 : 1.5}
+                  strokeLinejoin="round"
+                  strokeDasharray={[BORDER_DASH_LEN, BORDER_DASH_LEN]}
+                  animatedProps={borderDrawProps}
+                  pointerEvents="none"
                 />
                 <SvgText
                   pointerEvents="none"
@@ -837,6 +938,13 @@ export function BrazilMap() {
           </Svg>
         </Animated.View>
       </GestureDetector>
+
+      {/* Camada atmosférica: vento reativo ao scroll + nuvens na transição País ↔ Continente */}
+      <AtmosphereOverlay
+        windEnergy={windEnergy}
+        cloudProgress={cloudProgress}
+        windDirection={windDirection}
+      />
 
       {/* Identificação discreta no hover (Brasil) */}
       {hoveredTerritory && hoveredTerritory.id !== selectedStateId && (

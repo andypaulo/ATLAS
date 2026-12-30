@@ -13,6 +13,7 @@ import {
   clampCamera,
   computeFocusCamera,
   computePanelAnchor,
+  computeZoomAtPoint,
   viewBoxToScreen,
 } from '@/features/geography/screen-anchor';
 import { useAtlasStore } from '@/stores/useAtlasStore';
@@ -189,6 +190,23 @@ describe('Câmera cinematográfica e clamping', () => {
     expect(smallDf.scale).toBe(2.6);
     expect(largeAm.scale).toBeGreaterThanOrEqual(1.4);
     expect(largeAm.scale).toBeLessThan(smallDf.scale);
+  });
+
+  it('computeZoomAtPoint mantém o ponto sob o cursor fixo ao aproximar', () => {
+    const viewport = { width: 1440, height: 900 };
+    const prev = { scale: 1.5, translateX: 0, translateY: 0 };
+    const px = 900;
+    const py = 300;
+    const next = computeZoomAtPoint(prev, 1.2, px, py, viewport);
+    const cx = viewport.width / 2;
+    const cy = viewport.height / 2;
+    // Coordenada no espaço base sob o cursor antes e depois do zoom deve ser igual
+    const beforeX = (px - cx - prev.translateX) / prev.scale;
+    const afterX = (px - cx - next.translateX) / next.scale;
+    const beforeY = (py - cy - prev.translateY) / prev.scale;
+    const afterY = (py - cy - next.translateY) / next.scale;
+    expect(afterX).toBeCloseTo(beforeX, 4);
+    expect(afterY).toBeCloseTo(beforeY, 4);
   });
 });
 

@@ -29,6 +29,37 @@ export const MIN_CAMERA_ZOOM = 0.9;
 export const MAX_CAMERA_ZOOM = 6;
 /** Abaixo deste zoom, o mapa transiciona da escala Brasil (27 UFs) para América do Sul. */
 export const CONTINENT_SCALE_THRESHOLD = 1.28;
+export const TO_CONTINENT_THRESHOLD = 1.24;
+export const TO_COUNTRY_THRESHOLD = 1.34;
+
+/**
+ * Calcula zoom ancorado na posição exata do cursor para que o ponto geográfico
+ * sob o mouse permaneça imóvel enquanto a câmera aproxima ou afasta.
+ */
+export function computeZoomAtPoint(
+  prev: CameraState,
+  factor: number,
+  pointerX: number,
+  pointerY: number,
+  viewport: Viewport,
+): CameraState {
+  const nextScale = Math.min(MAX_CAMERA_ZOOM, Math.max(MIN_CAMERA_ZOOM, prev.scale * factor));
+  if (nextScale <= 1) {
+    return { scale: nextScale, translateX: 0, translateY: 0 };
+  }
+
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+  const relX = pointerX - cx;
+  const relY = pointerY - cy;
+  const ratio = nextScale / prev.scale;
+
+  return clampCamera({
+    scale: nextScale,
+    translateX: relX - (relX - prev.translateX) * ratio,
+    translateY: relY - (relY - prev.translateY) * ratio,
+  });
+}
 
 /**
  * Calcula a câmera inicial com enfoque no Brasil inteiro dentro da viewport.
