@@ -31,6 +31,22 @@ export const MAX_CAMERA_ZOOM = 6;
 export const CONTINENT_SCALE_THRESHOLD = 1.28;
 export const TO_CONTINENT_THRESHOLD = 1.24;
 export const TO_COUNTRY_THRESHOLD = 1.34;
+/** Faixa contínua de zoom em que os 27 estados se unificam progressivamente em 1 célula. */
+export const UNIFY_START_SCALE = 1.48;
+export const UNIFY_END_SCALE = 1.12;
+
+/**
+ * Retorna o progresso contínuo (0 = 27 estados divididos, 1 = Brasil unificado)
+ * diretamente vinculado ao zoom atual da câmera. Totalmente reversível.
+ */
+export function computeUnificationProgress(
+  scale: number,
+  hasSelectedState: boolean,
+): number {
+  if (hasSelectedState) return 0;
+  const raw = (UNIFY_START_SCALE - scale) / (UNIFY_START_SCALE - UNIFY_END_SCALE);
+  return Math.min(1, Math.max(0, raw));
+}
 
 /**
  * Calcula zoom ancorado na posição exata do cursor para que o ponto geográfico

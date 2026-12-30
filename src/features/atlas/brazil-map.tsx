@@ -43,10 +43,9 @@ import {
   type ProjectedTerritory,
 } from '@/features/geography/brazil-projection';
 import {
-  TO_CONTINENT_THRESHOLD,
-  TO_COUNTRY_THRESHOLD,
   computeBrazilOverviewCamera,
   computeFocusCamera,
+  computeUnificationProgress,
   computeZoomAtPoint,
 } from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
@@ -291,7 +290,6 @@ export function BrazilMap() {
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
-  const [isContinentView, setIsContinentView] = useState(false);
 
   const selectState = useAtlasStore((s) => s.selectState);
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
@@ -299,32 +297,24 @@ export function BrazilMap() {
 
   const reducedMotion = useReducedMotionPreference();
 
-  // Atmosfera sutil de profundidade (escala nacional ↔ continental)
-  const atmosphereProgress = useSharedValue(0);
+  // Progresso contínuo e reversível de unificação (0 = 27 estados, 1 = célula única do Brasil)
+  const unifyProgress = computeUnificationProgress(camera.scale, selectedStateId !== null);
+  const isContinentView = unifyProgress >= 0.55;
+  const statesBorderOpacity = Math.max(0, 1 - unifyProgress * 1.4);
+  const statesLabelOpacity = Math.max(0, 1 - unifyProgress * 1.85);
+  const unifiedFillOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.12) / 0.72));
+  const unifiedBorderOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.25) / 0.65));
+  const unifiedLabelOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.55) / 0.45));
 
-  // Histerese suave na transição Brasil ↔ América do Sul (sem nuvens cobrindo o mapa)
-  const desiredContinent =
-    !selectedStateId &&
-    (isContinentView
-      ? camera.scale < TO_COUNTRY_THRESHOLD
-      : camera.scale < TO_CONTINENT_THRESHOLD);
-
-  useEffect(() => {
-    if (desiredContinent === isContinentView) return;
-
-    const timer = setTimeout(() => {
-      setIsContinentView(desiredContinent);
-    }, reducedMotion ? 0 : 120);
-
-    return () => clearTimeout(timer);
-  }, [desiredContinent, isContinentView, reducedMotion]);
+  // Atmosfera sutil de profundidade vinculada continuamente ao progresso de unificação
+  const atmosphereProgress = useSharedValue(unifyProgress);
 
   useEffect(() => {
-    atmosphereProgress.value = withTiming(isContinentView ? 1 : 0, {
-      duration: reducedMotion ? 0 : 580,
-      easing: MotionTokens.easing.emphasized,
+    atmosphereProgress.value = withTiming(unifyProgress, {
+      duration: reducedMotion ? 0 : 180,
+      easing: MotionTokens.easing.standard,
     });
-  }, [atmosphereProgress, isContinentView, reducedMotion]);
+  }, [atmosphereProgress, reducedMotion, unifyProgress]);
 
   const brazilOverviewCamera = useMemo(
     () =>
@@ -549,10 +539,8 @@ export function BrazilMap() {
             deltaY: number;
             clientX?: number;
             clientY?: number;
-            preventDefault?: () => void;
             currentTarget?: { getBoundingClientRect?: () => DOMRect };
           }) => {
-            e.preventDefault?.();
             const isZoomIn = e.deltaY < 0;
             const factor = isZoomIn ? 1.09 : 0.92;
             const current = useAtlasStore.getState().camera;
@@ -680,83 +668,8 @@ export function BrazilMap() {
               ))}
             </G>
 
-            {/* Visão continental (América do Sul): Brasil como célula única clicável */}
-            {isContinentView ? (
-              <G>
-                <Path
-                  key="brazil-continent-cell"
-                  d={brazilCountry.d}
-                  fill={
-                    hoveredBrazilCell
-                      ? palette.regions.norte.hover
-                      : palette.regions.norte.fill
-                  }
-                  stroke="none"
-                  strokeLinejoin="round"
-                  onPress={() => {
-                    if (isDragInProgressOrRecent()) return;
-                    setHoveredBrazilCell(false);
-                    setCamera(brazilOverviewCamera);
-                  }}
-                  {...(Platform.OS === 'web'
-                    ? ({
-                        onPointerEnter: () => setHoveredBrazilCell(true),
-                        onPointerLeave: () => setHoveredBrazilCell(false),
-                        style: { cursor: 'pointer' },
-                      } as Record<string, unknown>)
-                    : {})}
-                />
-                {/* Contorno externo do Brasil revelado suavemente após as divisões internas */}
-                <Path
-                  d={brazilCountry.d}
-                  fill="none"
-                  stroke={
-                    hoveredBrazilCell
-                      ? palette.territory.borderSelected
-                      : palette.territory.borderHover
-                  }
-                  strokeWidth={hoveredBrazilCell ? 2.1 : 1.5}
-                  strokeLinejoin="round"
-                  pointerEvents="none"
-                  {...(Platform.OS === 'web'
-                    ? ({
-                        style: {
-                          transition: reducedMotion
-                            ? 'none'
-                            : 'stroke-opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) 260ms, stroke-width 180ms ease-out',
-                        },
-                      } as Record<string, unknown>)
-                    : {})}
-                />
-                <SvgText
-                  pointerEvents="none"
-                  x={brazilCountry.centroid[0]}
-                  y={brazilCountry.centroid[1] + 5}
-                  fill={palette.text.primary}
-                  fontSize={16}
-                  fontWeight="800"
-                  letterSpacing={3.2}
-                  textAnchor="middle"
-                >
-                  BRASIL
-                </SvgText>
-                <SvgText
-                  pointerEvents="none"
-                  x={brazilCountry.centroid[0]}
-                  y={brazilCountry.centroid[1] + 20}
-                  fill={palette.text.secondary}
-                  fontSize={8.5}
-                  fontWeight="600"
-                  letterSpacing={1.1}
-                  textAnchor="middle"
-                >
-                  CLIQUE PARA EXPLORAR
-                </SvgText>
-              </G>
-            ) : (
-            <>
-            {/* 27 territórios independentes (DEFAULT / HOVER / filtro regional) */}
-            <G>
+            {/* 27 territórios independentes (sempre montados: unificam-se progressivamente) */}
+            <G pointerEvents={unifyProgress >= 0.65 ? 'none' : 'auto'}>
               {territories.map((territory) => {
                 const isHovered = hoveredStateId === territory.id;
                 const isSelected = selectedStateId === territory.id;
@@ -785,7 +698,7 @@ export function BrazilMap() {
                         ? palette.territory.borderHover
                         : palette.territory.border
                     }
-                    strokeOpacity={isOtherSelected ? 0.55 : 1}
+                    strokeOpacity={(isOtherSelected ? 0.55 : 1) * statesBorderOpacity}
                     strokeWidth={territory.id === '53' ? 1.4 : isHovered && !isSelected ? 1.6 : 0.9}
                     strokeLinejoin="round"
                     onPress={() => handleStatePress(territory.id)}
@@ -896,8 +809,8 @@ export function BrazilMap() {
               </G>
             )}
 
-            {/* Siglas das UFs nos centróides projetados */}
-            <G pointerEvents="none">
+            {/* Siglas das UFs nos centróides projetados (dissolvem progressivamente no zoom out) */}
+            <G pointerEvents="none" opacity={statesLabelOpacity}>
               {territories.map((territory) => {
                 const [cx, cy] = territory.centroid;
                 const isDF = territory.id === '53';
@@ -957,7 +870,68 @@ export function BrazilMap() {
                 );
               })}
             </G>
-            </>
+
+            {/* Camada contínua de unificação do Brasil (cross-fade reversível sobre os 27 estados) */}
+            {unifyProgress > 0 && (
+              <G pointerEvents={unifyProgress >= 0.65 ? 'auto' : 'none'}>
+                <Path
+                  key="brazil-continent-cell"
+                  d={brazilCountry.d}
+                  fill={
+                    hoveredBrazilCell
+                      ? palette.regions.norte.hover
+                      : palette.regions.norte.fill
+                  }
+                  fillOpacity={unifiedFillOpacity}
+                  stroke={
+                    hoveredBrazilCell
+                      ? palette.territory.borderSelected
+                      : palette.territory.borderHover
+                  }
+                  strokeOpacity={unifiedBorderOpacity}
+                  strokeWidth={hoveredBrazilCell ? 2.1 : 1.5}
+                  strokeLinejoin="round"
+                  onPress={() => {
+                    if (isDragInProgressOrRecent()) return;
+                    setHoveredBrazilCell(false);
+                    setCamera(brazilOverviewCamera);
+                  }}
+                  {...(Platform.OS === 'web'
+                    ? ({
+                        onPointerEnter: () => setHoveredBrazilCell(true),
+                        onPointerLeave: () => setHoveredBrazilCell(false),
+                        style: {
+                          cursor: unifyProgress >= 0.65 ? 'pointer' : 'default',
+                          transition: 'fill 180ms ease-out',
+                        },
+                      } as Record<string, unknown>)
+                    : {})}
+                />
+                <G pointerEvents="none" opacity={unifiedLabelOpacity}>
+                  <SvgText
+                    x={brazilCountry.centroid[0]}
+                    y={brazilCountry.centroid[1] + 5}
+                    fill={palette.text.primary}
+                    fontSize={16}
+                    fontWeight="800"
+                    letterSpacing={3.2}
+                    textAnchor="middle"
+                  >
+                    BRASIL
+                  </SvgText>
+                  <SvgText
+                    x={brazilCountry.centroid[0]}
+                    y={brazilCountry.centroid[1] + 20}
+                    fill={palette.text.secondary}
+                    fontSize={8.5}
+                    fontWeight="600"
+                    letterSpacing={1.1}
+                    textAnchor="middle"
+                  >
+                    CLIQUE PARA EXPLORAR
+                  </SvgText>
+                </G>
+              </G>
             )}
           </Svg>
         </Animated.View>
@@ -967,7 +941,7 @@ export function BrazilMap() {
       <AtmosphereOverlay atmosphereProgress={atmosphereProgress} />
 
       {/* Identificação discreta no hover (Brasil) */}
-      {hoveredTerritory && hoveredTerritory.id !== selectedStateId && (
+      {unifyProgress < 0.65 && hoveredTerritory && hoveredTerritory.id !== selectedStateId && (
         <Animated.View
           entering={getTooltipEntering(reducedMotion)}
           exiting={getFadeExiting(reducedMotion)}

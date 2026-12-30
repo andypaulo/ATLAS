@@ -13,6 +13,7 @@ import {
   clampCamera,
   computeFocusCamera,
   computePanelAnchor,
+  computeUnificationProgress,
   computeZoomAtPoint,
   viewBoxToScreen,
 } from '@/features/geography/screen-anchor';
@@ -207,6 +208,18 @@ describe('Câmera cinematográfica e clamping', () => {
     const afterY = (py - cy - next.translateY) / next.scale;
     expect(afterX).toBeCloseTo(beforeX, 4);
     expect(afterY).toBeCloseTo(beforeY, 4);
+  });
+
+  it('computeUnificationProgress unifica continuamente os estados conforme o zoom out', () => {
+    expect(computeUnificationProgress(1.75, false)).toBe(0);
+    expect(computeUnificationProgress(1.48, false)).toBe(0);
+    const mid = computeUnificationProgress(1.3, false);
+    expect(mid).toBeGreaterThan(0.4);
+    expect(mid).toBeLessThan(0.6);
+    expect(computeUnificationProgress(1.12, false)).toBe(1);
+    expect(computeUnificationProgress(0.95, false)).toBe(1);
+    // Com um estado selecionado, nunca unifica
+    expect(computeUnificationProgress(1.0, true)).toBe(0);
   });
 });
 
