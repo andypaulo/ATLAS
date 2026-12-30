@@ -13,7 +13,6 @@ import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
-  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -55,8 +54,146 @@ import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography, type AtlasPalette } from '@/styles/tokens';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
-const AnimatedPath = Animated.createAnimatedComponent(Path);
-const BORDER_DASH_LEN = 3200;
+
+/** Ordem orgânica de revelação das fronteiras a partir do Brasil para as extremidades. */
+const REVEAL_ORDER: Record<string, number> = {
+  '858': 0, // Uruguai
+  '600': 1, // Paraguai
+  '068': 2, // Bolívia
+  '604': 3, // Peru
+  '170': 4, // Colômbia
+  '862': 5, // Venezuela
+  '328': 6, // Guiana
+  '740': 7, // Suriname
+  '254': 8, // Guiana Francesa
+  '032': 9, // Argentina
+  '218': 10, // Equador
+  '152': 11, // Chile
+};
+
+interface NeighborRevealProps {
+  neighbor: ProjectedNeighbor;
+  isContinentView: boolean;
+  isHovered: boolean;
+  selectedStateId: string | null;
+  palette: AtlasPalette;
+  reducedMotion: boolean;
+  onHover: (n: ProjectedNeighbor | null) => void;
+}
+
+/**
+ * Renderiza cada país vizinho com revelação orgânica escalonada:
+ * primeiro os fronteiriços ao Brasil, depois as extremidades; nomes entram por último.
+ * Usa transições CSS nativas na web (zero overhead de setNativeProps do Reanimated no SVG).
+ */
+function OrganicNeighbor({
+  neighbor,
+  isContinentView,
+  isHovered,
+  selectedStateId,
+  palette,
+  reducedMotion,
+  onHover,
+}: NeighborRevealProps) {
+  const order = REVEAL_ORDER[neighbor.id] ?? 6;
+  const delayMs = reducedMotion ? 0 : isContinentView ? order * 55 : 0;
+  const durMs = reducedMotion ? 0 : isContinentView ? 420 : 260;
+
+  const targetFillOpacity = isContinentView ? 1 : selectedStateId ? 0.65 : 0.92;
+  const targetStrokeOpacity = isContinentView ? 1 : 0.75;
+  const targetLabelOpacity = isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78;
+
+  const [cx, cy] = neighbor.centroid;
+  const isTerritory = neighbor.type === 'territory';
+  const labelX =
+    neighbor.id === '152'
+      ? cx - 26
+      : neighbor.id === '218'
+        ? cx + 36
+        : neighbor.id === '604'
+          ? cx - 18
+          : neighbor.id === '254'
+            ? cx + 8
+            : cx;
+  const labelY =
+    neighbor.id === '254'
+      ? cy - 12
+      : neighbor.id === '328'
+        ? cy - 10
+        : neighbor.id === '740'
+          ? cy - 2
+          : cy + 3;
+  const fontSize =
+    neighbor.id === '254' || neighbor.id === '740' || neighbor.id === '328'
+      ? isContinentView
+        ? 6.2
+        : 5.5
+      : neighbor.id === '858' || neighbor.id === '218'
+        ? isContinentView
+          ? 7.5
+          : 6.5
+        : isContinentView
+          ? 9.5
+          : 8;
+
+  const pathWebProps =
+    Platform.OS === 'web'
+      ? ({
+          onPointerEnter: () => onHover(neighbor),
+          onPointerLeave: () => onHover(null),
+          style: {
+            cursor: 'not-allowed',
+            transition: `fill-opacity ${durMs}ms ease-out ${delayMs}ms, stroke-opacity ${durMs + 100}ms ease-out ${delayMs}ms, fill 220ms ease-out`,
+          },
+        } as Record<string, unknown>)
+      : {};
+
+  const labelWebProps =
+    Platform.OS === 'web'
+      ? ({
+          style: {
+            transition: `opacity ${durMs + 180}ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs + 60}ms`,
+          },
+        } as Record<string, unknown>)
+      : {};
+
+  return (
+    <G>
+      <Path
+        d={neighbor.d}
+        fill={
+          isContinentView
+            ? isHovered
+              ? palette.neighbor.hover
+              : palette.surface.miniRegion
+            : isHovered
+              ? palette.neighbor.hover
+              : palette.neighbor.fill
+        }
+        fillOpacity={targetFillOpacity}
+        stroke={isContinentView ? palette.territory.borderHover : palette.neighbor.border}
+        strokeOpacity={targetStrokeOpacity}
+        strokeWidth={isContinentView ? 1.05 : 0.9}
+        strokeLinejoin="round"
+        {...pathWebProps}
+      />
+      <G opacity={targetLabelOpacity} pointerEvents="none" {...labelWebProps}>
+        <SvgText
+          x={labelX}
+          y={labelY}
+          fill={isContinentView ? palette.text.primary : palette.neighbor.label}
+          fontSize={fontSize}
+          fontWeight={isContinentView ? '700' : '600'}
+          fontStyle={isTerritory ? 'italic' : 'normal'}
+          textAnchor="middle"
+          letterSpacing={0.5}
+        >
+          {neighbor.name.toUpperCase()}
+        </SvgText>
+      </G>
+    </G>
+  );
+}
 
 /** Rótulos de estados com área reduzida usam fonte menor para evitar sobreposição. */
 const SMALL_LABEL_IDS = new Set(['53', '28', '27', '24', '25', '33', '32']);
@@ -162,17 +299,10 @@ export function BrazilMap() {
 
   const reducedMotion = useReducedMotionPreference();
 
-  // Atmosfera (vento reativo ao scroll, nuvens laterais e desenho progressivo das bordas)
-  const windEnergy = useSharedValue(0);
-  const windDirection = useSharedValue(1);
-  const cloudProgress = useSharedValue(0);
-  const borderDrawProgress = useSharedValue(0);
+  // Atmosfera sutil de profundidade (escala nacional ↔ continental)
+  const atmosphereProgress = useSharedValue(0);
 
-  const borderDrawProps = useAnimatedProps(() => ({
-    strokeDashoffset: BORDER_DASH_LEN * (1 - borderDrawProgress.value),
-  }));
-
-  // Histerese + delay coordenado com as nuvens na viagem Brasil ↔ América do Sul
+  // Histerese suave na transição Brasil ↔ América do Sul (sem nuvens cobrindo o mapa)
   const desiredContinent =
     !selectedStateId &&
     (isContinentView
@@ -182,33 +312,19 @@ export function BrazilMap() {
   useEffect(() => {
     if (desiredContinent === isContinentView) return;
 
-    if (reducedMotion) {
-      borderDrawProgress.value = desiredContinent ? 1 : 0;
-      const instant = setTimeout(() => setIsContinentView(desiredContinent), 0);
-      return () => clearTimeout(instant);
-    }
-
-    // Dispara passagem das nuvens laterais e realiza a troca no auge (~300ms)
-    cloudProgress.value = withSequence(
-      withTiming(1, { duration: 300, easing: MotionTokens.easing.emphasized }),
-      withTiming(0, { duration: 640, easing: MotionTokens.easing.standard }),
-    );
-
-    const switchTimer = setTimeout(() => {
+    const timer = setTimeout(() => {
       setIsContinentView(desiredContinent);
-      if (desiredContinent) {
-        borderDrawProgress.value = 0;
-        borderDrawProgress.value = withTiming(1, {
-          duration: 920,
-          easing: MotionTokens.easing.emphasized,
-        });
-      } else {
-        borderDrawProgress.value = 0;
-      }
-    }, 300);
+    }, reducedMotion ? 0 : 120);
 
-    return () => clearTimeout(switchTimer);
-  }, [borderDrawProgress, cloudProgress, desiredContinent, isContinentView, reducedMotion]);
+    return () => clearTimeout(timer);
+  }, [desiredContinent, isContinentView, reducedMotion]);
+
+  useEffect(() => {
+    atmosphereProgress.value = withTiming(isContinentView ? 1 : 0, {
+      duration: reducedMotion ? 0 : 580,
+      easing: MotionTokens.easing.emphasized,
+    });
+  }, [atmosphereProgress, isContinentView, reducedMotion]);
 
   const brazilOverviewCamera = useMemo(
     () =>
@@ -450,16 +566,6 @@ export function BrazilMap() {
               height,
             });
             setCamera(next);
-
-            // Vento proporcional à velocidade de scroll (dissipa ao parar)
-            if (!reducedMotion) {
-              const speed = Math.min(1, Math.max(0.28, Math.abs(e.deltaY) / 140));
-              windDirection.value = isZoomIn ? 1 : -1;
-              windEnergy.value = withSequence(
-                withTiming(speed, { duration: 90 }),
-                withTiming(0, { duration: 380, easing: MotionTokens.easing.standard }),
-              );
-            }
           },
           onPointerDownCapture: (e: { clientX: number; clientY: number }) => {
             startPointer(e.clientX, e.clientY);
@@ -558,109 +664,20 @@ export function BrazilMap() {
               </SvgText>
             </G>
 
-            {/* Países vizinhos + Guiana Francesa (mesma camada cartográfica, availability: coming-soon) */}
+            {/* Países vizinhos + Guiana Francesa (revelação orgânica a partir do Brasil) */}
             <G>
-              {neighbors.map((neighbor) => {
-                const isNeighborHovered = hoveredNeighbor?.id === neighbor.id;
-                const neighborWebProps =
-                  Platform.OS === 'web'
-                    ? ({
-                        onPointerEnter: () => setHoveredNeighbor(neighbor),
-                        onPointerLeave: () => setHoveredNeighbor(null),
-                        style: { cursor: 'not-allowed' },
-                      } as Record<string, unknown>)
-                    : {};
-
-                return (
-                  <G key={`neighbor-${neighbor.id}`}>
-                    <Path
-                      d={neighbor.d}
-                      fill={
-                        isContinentView
-                          ? isNeighborHovered
-                            ? palette.neighbor.hover
-                            : palette.surface.miniRegion
-                          : isNeighborHovered
-                            ? palette.neighbor.hover
-                            : palette.neighbor.fill
-                      }
-                      fillOpacity={isContinentView ? 1 : selectedStateId ? 0.65 : 1}
-                      stroke={isContinentView ? 'none' : palette.neighbor.border}
-                      strokeWidth={0.9}
-                      strokeLinejoin="round"
-                      {...neighborWebProps}
-                    />
-                    {/* Animação de desenho em tempo real das bordas na visão continental */}
-                    {isContinentView && (
-                      <AnimatedPath
-                        d={neighbor.d}
-                        fill="none"
-                        stroke={palette.territory.borderHover}
-                        strokeWidth={1.15}
-                        strokeLinejoin="round"
-                        strokeDasharray={[BORDER_DASH_LEN, BORDER_DASH_LEN]}
-                        animatedProps={borderDrawProps}
-                        pointerEvents="none"
-                      />
-                    )}
-                  </G>
-                );
-              })}
-            </G>
-
-            {/* Nomes discretos dos países vizinhos (destacados na escala América do Sul) */}
-            <G pointerEvents="none">
-              {neighbors.map((neighbor) => {
-                const [cx, cy] = neighbor.centroid;
-                const isTerritory = neighbor.type === 'territory';
-                const labelX =
-                  neighbor.id === '152'
-                    ? cx - 26
-                    : neighbor.id === '218'
-                      ? cx + 36
-                      : neighbor.id === '604'
-                        ? cx - 18
-                        : neighbor.id === '254'
-                          ? cx + 8
-                          : cx;
-                const labelY =
-                  neighbor.id === '254'
-                    ? cy - 12
-                    : neighbor.id === '328'
-                      ? cy - 10
-                      : neighbor.id === '740'
-                        ? cy - 2
-                        : cy + 3;
-                const fontSize =
-                  neighbor.id === '254' || neighbor.id === '740' || neighbor.id === '328'
-                    ? isContinentView
-                      ? 6.2
-                      : 5.5
-                    : neighbor.id === '858' || neighbor.id === '218'
-                      ? isContinentView
-                        ? 7.5
-                        : 6.5
-                      : isContinentView
-                        ? 9.5
-                        : 8;
-
-                return (
-                  <SvgText
-                    key={`neighbor-label-${neighbor.id}`}
-                    x={labelX}
-                    y={labelY}
-                    fill={isContinentView ? palette.text.primary : palette.neighbor.label}
-                    fontSize={fontSize}
-                    fontWeight={isContinentView ? '700' : '600'}
-                    fontStyle={isTerritory ? 'italic' : 'normal'}
-                    textAnchor="middle"
-                    letterSpacing={0.5}
-                    opacity={isContinentView ? 0.95 : selectedStateId ? 0.45 : 0.85}
-                  >
-                    {neighbor.name.toUpperCase()}
-                  </SvgText>
-                );
-              })}
+              {neighbors.map((neighbor) => (
+                <OrganicNeighbor
+                  key={`neighbor-${neighbor.id}`}
+                  neighbor={neighbor}
+                  isContinentView={isContinentView}
+                  isHovered={hoveredNeighbor?.id === neighbor.id}
+                  selectedStateId={selectedStateId}
+                  palette={palette}
+                  reducedMotion={reducedMotion}
+                  onHover={setHoveredNeighbor}
+                />
+              ))}
             </G>
 
             {/* Visão continental (América do Sul): Brasil como célula única clicável */}
@@ -689,8 +706,8 @@ export function BrazilMap() {
                       } as Record<string, unknown>)
                     : {})}
                 />
-                {/* Borda externa do Brasil desenhada em tempo real na escala continental */}
-                <AnimatedPath
+                {/* Contorno externo do Brasil revelado suavemente após as divisões internas */}
+                <Path
                   d={brazilCountry.d}
                   fill="none"
                   stroke={
@@ -700,9 +717,16 @@ export function BrazilMap() {
                   }
                   strokeWidth={hoveredBrazilCell ? 2.1 : 1.5}
                   strokeLinejoin="round"
-                  strokeDasharray={[BORDER_DASH_LEN, BORDER_DASH_LEN]}
-                  animatedProps={borderDrawProps}
                   pointerEvents="none"
+                  {...(Platform.OS === 'web'
+                    ? ({
+                        style: {
+                          transition: reducedMotion
+                            ? 'none'
+                            : 'stroke-opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) 260ms, stroke-width 180ms ease-out',
+                        },
+                      } as Record<string, unknown>)
+                    : {})}
                 />
                 <SvgText
                   pointerEvents="none"
@@ -939,12 +963,8 @@ export function BrazilMap() {
         </Animated.View>
       </GestureDetector>
 
-      {/* Camada atmosférica: vento reativo ao scroll + nuvens na transição País ↔ Continente */}
-      <AtmosphereOverlay
-        windEnergy={windEnergy}
-        cloudProgress={cloudProgress}
-        windDirection={windDirection}
-      />
+      {/* Camada atmosférica sutil de profundidade */}
+      <AtmosphereOverlay atmosphereProgress={atmosphereProgress} />
 
       {/* Identificação discreta no hover (Brasil) */}
       {hoveredTerritory && hoveredTerritory.id !== selectedStateId && (
