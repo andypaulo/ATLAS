@@ -31,6 +31,10 @@ import Svg, {
 
 import { getFadeExiting, getTooltipEntering } from '@/animations/presets';
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
+import {
+  COUNTRY_FLAG_URLS,
+  getParaguayAbbreviation,
+} from '@/data/countries/division-display';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import { AtmosphereOverlay } from '@/features/atlas/atmosphere-overlay';
@@ -422,6 +426,19 @@ export function BrazilMap() {
     () => (paraguayReveal > 0 ? getInPlaceParaguayDivisions() : []),
     [paraguayReveal],
   );
+  const selectedDivisionObj = useMemo(() => {
+    if (!selectedDivisionId) return null;
+    return (
+      uruguayInPlaceDivisions.find((d) => d.id === selectedDivisionId) ??
+      paraguayInPlaceDivisions.find((d) => d.id === selectedDivisionId) ??
+      null
+    );
+  }, [paraguayInPlaceDivisions, selectedDivisionId, uruguayInPlaceDivisions]);
+  const selectedDivisionFlagUrl = selectedDivisionObj
+    ? selectedDivisionObj.id.startsWith('country:pry:')
+      ? COUNTRY_FLAG_URLS['country:pry']
+      : COUNTRY_FLAG_URLS['country:ury']
+    : null;
   const strokeCompensation = 1 / Math.sqrt(Math.max(1, camera.scale));
 
   // Atmosfera sutil de profundidade vinculada continuamente ao progresso de unificação
@@ -547,6 +564,39 @@ export function BrazilMap() {
     reducedMotion,
     selectedTerritory,
   ]);
+
+  const divFlagWipe = useSharedValue(0);
+  const divTargetX = useSharedValue(0);
+  const divTargetY = useSharedValue(0);
+  const divTargetW = useSharedValue(0);
+  const divTargetH = useSharedValue(0);
+
+  useEffect(() => {
+    if (!selectedDivisionObj) {
+      divFlagWipe.value = 0;
+      return;
+    }
+    divFlagWipe.value = 0;
+    divTargetX.value = selectedDivisionObj.bounds.x;
+    divTargetY.value = selectedDivisionObj.bounds.y;
+    divTargetW.value = selectedDivisionObj.bounds.width;
+    divTargetH.value = selectedDivisionObj.bounds.height;
+    if (reducedMotion) {
+      divFlagWipe.value = 1;
+    } else {
+      divFlagWipe.value = withTiming(1, {
+        duration: MotionTokens.duration.slow,
+        easing: MotionTokens.easing.emphasized,
+      });
+    }
+  }, [divFlagWipe, divTargetH, divTargetW, divTargetX, divTargetY, reducedMotion, selectedDivisionObj]);
+
+  const divFlagWipeProps = useAnimatedProps(() => ({
+    x: divTargetX.value,
+    y: divTargetY.value,
+    width: Math.max(0, divTargetW.value * divFlagWipe.value),
+    height: Math.max(0, divTargetH.value),
+  }));
 
   const flagWipeProps = useAnimatedProps(() => ({
     x: flagTargetX.value,
@@ -814,6 +864,16 @@ export function BrazilMap() {
             accessibilityLabel="Mapa interativo do Brasil com 27 unidades federativas"
           >
             <Defs>
+              {selectedDivisionObj && (
+                <>
+                  <ClipPath key={`div-clip-${selectedDivisionObj.id}`} id="selected-division-flag-clip">
+                    <Path d={selectedDivisionObj.d} />
+                  </ClipPath>
+                  <ClipPath id="selected-division-flag-wipe">
+                    <AnimatedRect animatedProps={divFlagWipeProps} />
+                  </ClipPath>
+                </>
+              )}
               {selectedTerritory && (
                 <>
                   <ClipPath key={`clip-${selectedTerritory.id}`} id="selected-flag-clip">
@@ -972,11 +1032,13 @@ export function BrazilMap() {
                           x={div.centroid[0]}
                           y={div.centroid[1] + 1.1}
                           fill={isDivSelected ? '#FFFFFF' : palette.text.primary}
-                          fontSize={(isDivSelected || isDivHovered ? 3.2 : 2.6) * (camera.scale >= 6 ? 0.92 : 1)}
+                          stroke={isDivSelected ? '#0F172A' : 'none'}
+                          strokeWidth={isDivSelected ? 0.55 : 0}
+                          fontSize={(isDivSelected || isDivHovered ? 2.8 : 2.3) * (camera.scale >= 6 ? 0.92 : 1)}
                           fontWeight={isDivSelected || isDivHovered ? '800' : '700'}
                           textAnchor="middle"
                         >
-                          {div.officialCode.replace('PY-', '')}
+                          {getParaguayAbbreviation(div.officialCode)}
                         </SvgText>
                       );
                     })}
@@ -1144,6 +1206,40 @@ export function BrazilMap() {
                   />
                 ))}
             </G>
+
+            {/* Bandeira "pintada" progressivamente dentro da divisão selecionada (UY / PY) */}
+            {selectedDivisionObj && selectedDivisionFlagUrl && (
+              <G key={`div-flag-layer-${selectedDivisionObj.id}`} pointerEvents="none">
+                <G clipPath="url(#selected-division-flag-clip)">
+                  <G clipPath="url(#selected-division-flag-wipe)">
+                    <SvgImage
+                      key={`div-flag-img-${selectedDivisionObj.id}`}
+                      href={selectedDivisionFlagUrl}
+                      x={selectedDivisionObj.bounds.x}
+                      y={selectedDivisionObj.bounds.y}
+                      width={selectedDivisionObj.bounds.width}
+                      height={selectedDivisionObj.bounds.height}
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                  </G>
+                </G>
+                <Path
+                  d={selectedDivisionObj.d}
+                  fill="none"
+                  stroke={palette.accent.primary}
+                  strokeWidth={3.8 * strokeCompensation}
+                  strokeOpacity={isDark ? 0.48 : 0.32}
+                  strokeLinejoin="round"
+                />
+                <Path
+                  d={selectedDivisionObj.d}
+                  fill="none"
+                  stroke={palette.territory.borderSelected}
+                  strokeWidth={1.3 * strokeCompensation}
+                  strokeLinejoin="round"
+                />
+              </G>
+            )}
 
             {/* Bandeira oficial "pintada" progressivamente dentro do contorno do território */}
             {selectedTerritory &&

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -26,11 +27,16 @@ import { getFadeExiting, getPanelEntering } from '@/animations/presets';
 import { useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
+import {
+  COUNTRY_FLAG_URLS,
+  getParaguayAbbreviation,
+} from '@/data/countries/division-display';
 import { PARAGUAY_DIVISIONS } from '@/data/countries/pry/divisions';
 import {
   URUGUAY_CONTESTED_FEATURE_NOTE,
   URUGUAY_DIVISIONS,
 } from '@/data/countries/ury/divisions';
+import { ParaguayDivisionsMap } from '@/features/atlas/paraguay-divisions-map';
 import { UruguayDivisionsMap } from '@/features/atlas/uruguay-divisions-map';
 import { getInPlaceParaguayDivisions } from '@/features/geography/paraguay-projection';
 import { computePanelAnchor } from '@/features/geography/screen-anchor';
@@ -142,7 +148,10 @@ export function CountryContextPanel() {
     setScroll((prev) => ({ ...prev, layoutHeight: h }));
   };
 
-  const monogram = division.officialCode.replace(/^(UY|PY)-/, '');
+  const monogram = isParaguay
+    ? getParaguayAbbreviation(division.officialCode)
+    : division.officialCode.replace('UY-', '');
+  const flagUrl = COUNTRY_FLAG_URLS[countryEntityId];
 
   return (
     <Animated.View
@@ -185,12 +194,32 @@ export function CountryContextPanel() {
 
         {/* Cabeçalho fixo (padrão visual dos estados brasileiros) */}
         <View style={[styles.header, { borderBottomColor: palette.surface.border }]}>
-          <View style={[styles.flagBadge, { backgroundColor: palette.accent.primarySoft, borderColor: palette.surface.border }]}>
-            <Text style={[styles.monogramText, { color: palette.accent.primary }]}>{monogram}</Text>
+          <View
+            style={[
+              styles.flagBadge,
+              {
+                backgroundColor: palette.accent.primarySoft,
+                borderColor: palette.surface.border,
+                overflow: 'hidden',
+              },
+            ]}
+          >
+            {flagUrl ? (
+              <Image
+                source={{ uri: flagUrl }}
+                resizeMode="cover"
+                style={styles.flagImg}
+                accessibilityLabel={`Bandeira de ${countryLabel}`}
+              />
+            ) : (
+              <Text style={[styles.monogramText, { color: palette.accent.primary }]}>
+                {monogram}
+              </Text>
+            )}
           </View>
           <View style={styles.titleBlock}>
             <Text style={[styles.eyebrow, { color: palette.accent.primary }]}>
-              {countryLabel} · {division.officialCode}
+              {countryLabel} · {monogram}
             </Text>
             <Text style={[styles.title, { color: palette.text.primary }]} numberOfLines={1}>
               {division.name}
@@ -302,6 +331,12 @@ export function CountryContextPanel() {
                 onSelectDivision={selectDivision}
               />
             )}
+            {isParaguay && (
+              <ParaguayDivisionsMap
+                selectedDivisionId={division.id}
+                onSelectDivision={selectDivision}
+              />
+            )}
           </ScrollView>
 
           {/* Gradiente inferior + indicação "Role para descobrir mais" + barra de progresso */}
@@ -395,12 +430,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   flagBadge: {
-    width: 38,
-    height: 30,
+    width: 40,
+    height: 28,
     borderRadius: Radii.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  flagImg: {
+    width: '100%',
+    height: '100%',
   },
   monogramText: {
     fontFamily: Typography.fontFamily.sans,

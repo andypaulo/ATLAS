@@ -19,6 +19,7 @@ export interface ProjectedAdminDivision {
   name: string;
   d: string;
   centroid: [number, number];
+  bounds: { x: number; y: number; width: number; height: number };
   area: number;
   isContested?: boolean;
 }
@@ -109,6 +110,7 @@ function ensureUruguayProjection() {
         name: 'Rincón de Artigas (limite contestado)',
         d,
         centroid,
+        bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
         area: geoArea(item),
         isContested: true,
       };
@@ -122,6 +124,7 @@ function ensureUruguayProjection() {
       name: meta?.name ?? item.properties.shapeName,
       d,
       centroid,
+      bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
       area: geoArea(item),
     });
   }
@@ -175,6 +178,7 @@ function ensureInPlaceUruguayProjection() {
         name: 'Rincón de Artigas (limite contestado)',
         d,
         centroid,
+        bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
         area: geoArea(item),
         isContested: true,
       };
@@ -188,6 +192,7 @@ function ensureInPlaceUruguayProjection() {
       name: meta?.name ?? item.properties.shapeName,
       d,
       centroid,
+      bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
       area: geoArea(item),
     });
   }

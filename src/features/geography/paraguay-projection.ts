@@ -1,10 +1,15 @@
-import { geoArea } from 'd3-geo';
+import { geoArea, geoMercator, geoPath } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 
 import { PARAGUAY_DIVISIONS_BY_CODE } from '@/data/countries/pry/divisions';
 import rawParaguayAdm1 from '@/data/geo/countries/pry-adm1.json';
 import { getSharedGeoPathGenerator } from '@/features/geography/brazil-projection';
 import type { ProjectedAdminDivision } from '@/features/geography/uruguay-projection';
+
+export const PARAGUAY_VIEWBOX = {
+  width: 360,
+  height: 360,
+} as const;
 
 interface ParaguayFeatureProps {
   shapeID: string;
@@ -51,19 +56,16 @@ function rewindFeature(
 }
 
 let cachedInPlaceParaguay: ProjectedAdminDivision[] | null = null;
+let cachedMiniParaguay: ProjectedAdminDivision[] | null = null;
 
-/** Retorna as 18 unidades ADM1 do Paraguai projetadas in-place no viewBox continental (960×820). */
-export function getInPlaceParaguayDivisions(): ProjectedAdminDivision[] {
-  if (cachedInPlaceParaguay) return cachedInPlaceParaguay;
-
+function projectParaguayWith(pathGenerator: ReturnType<typeof geoPath>): ProjectedAdminDivision[] {
   const collection = rawParaguayAdm1 as unknown as FeatureCollection<
     Geometry,
     ParaguayFeatureProps
   >;
   const rewound = collection.features.map(rewindFeature);
-  const pathGenerator = getSharedGeoPathGenerator();
-
   const divisions: ProjectedAdminDivision[] = [];
+
   for (const item of rewound) {
     const d = pathGenerator(item);
     if (!d) continue;
@@ -82,11 +84,37 @@ export function getInPlaceParaguayDivisions(): ProjectedAdminDivision[] {
       name: meta?.name ?? item.properties.shapeName,
       d,
       centroid,
+      bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
       area: geoArea(item),
     });
   }
 
   // Maiores primeiro garante que Assunção (117 km²) fique sempre clicável acima de Central
-  cachedInPlaceParaguay = divisions.sort((a, b) => b.area - a.area);
+  return divisions.sort((a, b) => b.area - a.area);
+}
+
+/** Retorna as 18 unidades ADM1 do Paraguai projetadas in-place no viewBox continental (960×820). */
+export function getInPlaceParaguayDivisions(): ProjectedAdminDivision[] {
+  if (cachedInPlaceParaguay) return cachedInPlaceParaguay;
+  cachedInPlaceParaguay = projectParaguayWith(getSharedGeoPathGenerator());
   return cachedInPlaceParaguay;
+}
+
+/** Retorna as 18 unidades ADM1 do Paraguai projetadas no viewBox dedicado (360×360) do mini-mapa. */
+export function getProjectedParaguayDivisions(): ProjectedAdminDivision[] {
+  if (cachedMiniParaguay) return cachedMiniParaguay;
+  const collection = rawParaguayAdm1 as unknown as FeatureCollection<
+    Geometry,
+    ParaguayFeatureProps
+  >;
+  const rewound = collection.features.map(rewindFeature);
+  const projection = geoMercator().fitExtent(
+    [
+      [18, 18],
+      [PARAGUAY_VIEWBOX.width - 18, PARAGUAY_VIEWBOX.height - 18],
+    ],
+    { type: 'FeatureCollection', features: rewound },
+  );
+  cachedMiniParaguay = projectParaguayWith(geoPath(projection));
+  return cachedMiniParaguay;
 }
