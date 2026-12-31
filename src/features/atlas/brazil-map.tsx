@@ -638,8 +638,14 @@ export function BrazilMap() {
             deltaY: number;
             clientX?: number;
             clientY?: number;
+            target?: EventTarget | null;
             currentTarget?: { getBoundingClientRect?: () => DOMRect };
           }) => {
+            // Não zoomeia o mapa quando o usuário rola dentro do Country Experience
+            if (useAtlasStore.getState().activeExperienceEntityId !== null) return;
+            const target = e.target as { closest?: (sel: string) => Element | null } | null;
+            if (target?.closest?.('[data-atlas-country-experience]')) return;
+
             const isZoomIn = e.deltaY < 0;
             const factor = isZoomIn ? 1.09 : 0.92;
             const current = useAtlasStore.getState().camera;

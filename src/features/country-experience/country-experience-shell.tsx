@@ -113,25 +113,41 @@ export function CountryExperienceShell({
 
   const surfaceBg = isDark ? 'rgba(11, 22, 36, 0.96)' : 'rgba(252, 253, 255, 0.97)';
 
+  const webWheelBlockProps =
+    Platform.OS === 'web'
+      ? ({
+          'data-atlas-country-experience': 'true',
+        } as Record<string, unknown>)
+      : {};
+
   return (
-    <Animated.View
-      entering={entering}
-      exiting={exiting}
-      style={[
-        styles.shell,
-        isWide ? styles.shellDesktop : styles.shellMobile,
-        {
-          backgroundColor: surfaceBg,
-          borderLeftColor: palette.surface.border,
-        },
-        Platform.OS === 'web'
-          ? ({ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' } as Record<
-              string,
-              unknown
-            >)
-          : null,
-      ]}
-    >
+    <>
+      {/* Backdrop transparente sobre o mapa: clicar em qualquer ponto fora do modal fecha */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Fechar Country Experience clicando fora"
+        onPress={closeCountryExperience}
+        style={styles.backdrop}
+      />
+      <Animated.View
+        entering={entering}
+        exiting={exiting}
+        style={[
+          styles.shell,
+          isWide ? styles.shellDesktop : styles.shellMobile,
+          {
+            backgroundColor: surfaceBg,
+            borderLeftColor: palette.surface.border,
+          },
+          Platform.OS === 'web'
+            ? ({ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' } as Record<
+                string,
+                unknown
+              >)
+            : null,
+        ]}
+        {...webWheelBlockProps}
+      >
       {/* Topo editorial fixo */}
       <View style={[styles.topBar, { borderBottomColor: palette.surface.border }]}>
         <View style={styles.topBarLeft}>
@@ -287,11 +303,16 @@ export function CountryExperienceShell({
           </Pressable>
         </View>
       )}
-    </Animated.View>
+      </Animated.View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 35,
+  },
   shell: {
     position: 'absolute',
     zIndex: 40,
@@ -300,7 +321,9 @@ const styles = StyleSheet.create({
     right: 0,
   },
   shellDesktop: {
-    width: '66%',
+    width: '50%',
+    minWidth: 440,
+    maxWidth: 640,
     borderLeftWidth: 1,
     shadowColor: '#020617',
     shadowOffset: { width: -12, height: 0 },
@@ -383,13 +406,11 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xl * 2,
   },
   scrollContentDesktop: {
-    paddingHorizontal: Spacing.xl * 1.4,
-    paddingVertical: Spacing.xl,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.lg,
   },
   readingColumn: {
-    maxWidth: 720,
     width: '100%',
-    alignSelf: 'flex-start',
   },
   mobileFooter: {
     borderTopWidth: 1,

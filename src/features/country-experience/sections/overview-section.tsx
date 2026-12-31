@@ -1,7 +1,7 @@
-import { ArrowRight } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrowRight, ExternalLink } from 'lucide-react-native';
+import { useState } from 'react';
+import { Image, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { MediaFigure } from '@/features/country-experience/components/media-figure';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { Radii, Spacing, Typography } from '@/styles/tokens';
 import type { CountryProfile } from '@/types/continental';
@@ -21,6 +21,7 @@ export function OverviewSection({
 }: OverviewSectionProps) {
   const { palette } = useAtlasTheme();
   const flagMedia = experience.media[experience.flagMediaId];
+  const [flagFailed, setFlagFailed] = useState(false);
 
   const metrics = [
     { label: 'Capital', value: profile.capital },
@@ -34,24 +35,66 @@ export function OverviewSection({
     { label: 'Moeda', value: `${profile.currency.name} (${profile.currency.code})` },
   ];
 
+  const openFlagSource = () => {
+    if (!flagMedia) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(flagMedia.sourceUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      void Linking.openURL(flagMedia.sourceUrl);
+    }
+  };
+
   return (
     <View style={styles.root}>
-      {/* Hero editorial */}
-      <View style={styles.hero}>
-        <Text style={[styles.eyebrow, { color: palette.accent.primary }]}>
-          {experience.heroEyebrow}
-        </Text>
-        <Text style={[styles.headline, { color: palette.text.primary }]}>
-          {profile.officialName}
-        </Text>
-        <Text style={[styles.lead, { color: palette.text.secondary }]}>
-          {experience.heroSummary}
-        </Text>
+      {/* Hero editorial compacto: bandeira proporcional ao lado da identificação */}
+      <View style={styles.heroRow}>
+        {flagMedia && !flagFailed && (
+          <Pressable
+            onPress={openFlagSource}
+            style={[
+              styles.flagThumb,
+              {
+                backgroundColor: palette.surface.pill,
+                borderColor: palette.surface.border,
+              },
+            ]}
+          >
+            <Image
+              source={
+                typeof flagMedia.source === 'string' ? { uri: flagMedia.source } : flagMedia.source
+              }
+              resizeMode="cover"
+              style={styles.flagImg}
+              accessibilityLabel={flagMedia.title}
+              onError={() => setFlagFailed(true)}
+            />
+          </Pressable>
+        )}
+
+        <View style={styles.heroText}>
+          <Text style={[styles.eyebrow, { color: palette.accent.primary }]}>
+            {experience.heroEyebrow}
+          </Text>
+          <Text style={[styles.headline, { color: palette.text.primary }]}>
+            {profile.officialName}
+          </Text>
+          {flagMedia && (
+            <Pressable onPress={openFlagSource} style={styles.creditLink}>
+              <Text style={[styles.creditText, { color: palette.text.muted }]} numberOfLines={1}>
+                {flagMedia.credit} · {flagMedia.license}
+                {flagMedia.yearLabel ? ` · ${flagMedia.yearLabel}` : ''}
+              </Text>
+              <ExternalLink size={10} color={palette.text.muted} />
+            </Pressable>
+          )}
+        </View>
       </View>
 
-      {flagMedia && <MediaFigure media={flagMedia} aspectRatio={16 / 9} />}
+      <Text style={[styles.lead, { color: palette.text.secondary }]}>
+        {experience.heroSummary}
+      </Text>
 
-      {/* Faixa limpa de indicadores (separados por filetes, sem cards pesados) */}
+      {/* Faixa compacta de indicadores (separados por filetes, sem cards pesados) */}
       <View
         style={[
           styles.metricsGrid,
@@ -105,7 +148,7 @@ export function OverviewSection({
         <Text style={styles.ctaText}>
           Explorar {profile.adminNomenclature.count} {profile.adminNomenclature.plural} no mapa
         </Text>
-        <ArrowRight size={16} color="#FFFFFF" />
+        <ArrowRight size={15} color="#FFFFFF" />
       </Pressable>
     </View>
   );
@@ -113,73 +156,103 @@ export function OverviewSection({
 
 const styles = StyleSheet.create({
   root: {
-    gap: Spacing.xl,
+    gap: Spacing.lg,
   },
-  hero: {
-    gap: Spacing.xs + 2,
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  flagThumb: {
+    width: 112,
+    height: 72,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  flagImg: {
+    width: '100%',
+    height: '100%',
+  },
+  heroText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
   },
   eyebrow: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 1.1,
+    letterSpacing: 1,
     textTransform: 'uppercase',
   },
   headline: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '800',
-    lineHeight: 34,
-    letterSpacing: -0.4,
+    lineHeight: 27,
+    letterSpacing: -0.3,
+  },
+  creditLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+  },
+  creditText: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: 10,
+    fontWeight: '600',
   },
   lead: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 15.5,
-    lineHeight: 24,
+    fontSize: 14,
+    lineHeight: 21,
   },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    paddingVertical: Spacing.md,
-    rowGap: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    rowGap: Spacing.sm + 2,
   },
   metricItem: {
     width: '33.33%',
-    minWidth: 140,
-    paddingRight: Spacing.md,
+    minWidth: 120,
+    paddingRight: Spacing.sm,
     gap: 2,
   },
   metricLabel: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
   metricValue: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
   block: {
-    gap: Spacing.sm,
+    gap: 6,
   },
   sectionKicker: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 0.9,
+    letterSpacing: 0.85,
     textTransform: 'uppercase',
   },
   body: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 14.5,
-    lineHeight: 23,
+    fontSize: 13.5,
+    lineHeight: 21,
   },
   highlightsList: {
-    gap: Spacing.sm,
+    gap: 6,
   },
   highlightRow: {
     borderLeftWidth: 2,
@@ -190,13 +263,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
-    paddingVertical: Spacing.md,
+    paddingVertical: 12,
     paddingHorizontal: Spacing.lg,
     borderRadius: Radii.md,
   },
   ctaText: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#FFFFFF',
   },
