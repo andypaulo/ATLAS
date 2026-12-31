@@ -1,0 +1,70 @@
+import type { DataProvenance } from '@/types/continental';
+
+/**
+ * Catálogo formal de proveniência das geometrias armazenadas localmente no ATLAS.
+ * Todos os arquivos são congelados (sem download em tempo de execução).
+ */
+export const GEO_DATA_CATALOG: DataProvenance[] = [
+  {
+    id: 'geo:bra-adm1-ibge',
+    provider: 'IBGE',
+    sourceName: 'Malhas Territoriais API v3 (qualidade=intermediaria, intrarregiao=UF)',
+    sourceUrl: 'https://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais.html',
+    version: 'v3 (2022–2025)',
+    retrievalDate: '2026-12-29',
+    license: 'Dados abertos públicos (atribuição ao IBGE)',
+    format: 'topojson',
+    transformations: ['Conversão GeoJSON -> TopoJSON (topojson-server, quantização 1e5)', 'Rewind esférico em runtime para d3-geo'],
+    filePath: 'src/data/geo/brazil-states.topojson.json',
+    sha256: '65162946B2C27E1C389327DAD1B33126DFEFFE5BF2DDCC76C3B96265C70382EE',
+    notes: '27 UFs indexadas por codarea oficial do IBGE (11–53).',
+  },
+  {
+    id: 'geo:sa-neighbors-ne50m',
+    provider: 'Natural Earth (via world-atlas@2)',
+    sourceName: 'countries-50m.json (escala 1:50m)',
+    sourceUrl: 'https://www.naturalearthdata.com/',
+    version: 'world-atlas@2',
+    retrievalDate: '2026-12-29',
+    license: 'Domínio público',
+    format: 'geojson',
+    transformations: [
+      'Extração de 11 países sul-americanos + Guiana Francesa (de France 250)',
+      'Filtro de ilhas distantes do Pacífico (Chile)',
+      'Arredondamento de coordenadas para 3 casas decimais',
+    ],
+    filePath: 'src/data/geo/south-america-neighbors.json',
+    sha256: 'C011ED48AF75500C8E87DCDE6AA7D39486F92110B1B300D22C0DB3945D088A0B',
+    notes: 'Indexado por UN M49; fronteiras de facto do Natural Earth (inclui Essequibo).',
+  },
+  {
+    id: 'geo:ury-adm1-geoboundaries',
+    provider: 'geoBoundaries / IDE Uruguay',
+    sourceName: 'geoBoundaries URY ADM1 (URY-ADM1-66152727, simplified)',
+    sourceUrl: 'https://www.geoboundaries.org/data/snapshots/64c2d8ecd0fe8481558ab931dbeeb8a5f74353ee79406e3b10576d22fb4e03ed/gbOpen/URY/ADM1/geoBoundaries-URY-ADM1_simplified.geojson',
+    version: 'URY-ADM1-66152727 (build Dec 15, 2026)',
+    referenceYear: 2025,
+    retrievalDate: '2026-12-31',
+    license: 'Open Government Licence v1.0',
+    format: 'geojson',
+    transformations: ['Snapshot simplificado congelado', 'Arredondamento de coordenadas para 4 casas decimais'],
+    filePath: 'src/data/geo/countries/ury-adm1.json',
+    sha256: '41E44F4A150314EA008B5293D98F35CB409819F6C1FF9FA31863D90865B69519',
+    notes: 'Contém 19 departamentos + 1 polígono "LIMITE CONTESTADO" (UY-AR) preservado da fonte oficial.',
+  },
+  {
+    id: 'geo:pry-adm1-geoboundaries',
+    provider: 'geoBoundaries / DGEEC (INE Paraguay)',
+    sourceName: 'geoBoundaries PRY ADM1 (PRY-ADM1-63826900, simplified)',
+    sourceUrl: 'https://www.geoboundaries.org/data/snapshots/64c2d8ecd0fe8481558ab931dbeeb8a5f74353ee79406e3b10576d22fb4e03ed/gbOpen/PRY/ADM1/geoBoundaries-PRY-ADM1_simplified.geojson',
+    version: 'PRY-ADM1-63826900 (build Dec 15, 2026)',
+    referenceYear: 2012,
+    retrievalDate: '2026-12-31',
+    license: 'Creative Commons Attribution 4.0 International (CC BY 4.0)',
+    format: 'geojson',
+    transformations: ['Snapshot simplificado congelado', 'Arredondamento de coordenadas para 4 casas decimais'],
+    filePath: 'src/data/geo/countries/pry-adm1.json',
+    sha256: 'B234A1167DDACC545C87234C6880C5114778964344EC054B135C2FF987ABE342',
+    notes: 'Contém 17 departamentos + Distrito Capital (Asunción, PY-ASU).',
+  },
+];
