@@ -70,14 +70,22 @@ const REVEAL_ORDER: Record<string, number> = {
   '152': 11, // Chile
 };
 
+/** Países vizinhos já disponíveis para exploração na Fase 2 (UN M49 -> entityId). */
+const AVAILABLE_NEIGHBOR_ENTITY_IDS: Record<string, string> = {
+  '858': 'country:ury', // Uruguai — piloto Onda 1
+};
+
 interface NeighborRevealProps {
   neighbor: ProjectedNeighbor;
   isContinentView: boolean;
   isHovered: boolean;
+  isSelected: boolean;
+  isAvailable: boolean;
   selectedStateId: string | null;
   palette: AtlasPalette;
   reducedMotion: boolean;
   onHover: (n: ProjectedNeighbor | null) => void;
+  onPress?: (n: ProjectedNeighbor) => void;
 }
 
 /**
@@ -89,10 +97,13 @@ function OrganicNeighbor({
   neighbor,
   isContinentView,
   isHovered,
+  isSelected,
+  isAvailable,
   selectedStateId,
   palette,
   reducedMotion,
   onHover,
+  onPress,
 }: NeighborRevealProps) {
   const order = REVEAL_ORDER[neighbor.id] ?? 6;
   const delayMs = reducedMotion ? 0 : isContinentView ? order * 55 : 0;
@@ -141,7 +152,7 @@ function OrganicNeighbor({
           onPointerEnter: () => onHover(neighbor),
           onPointerLeave: () => onHover(null),
           style: {
-            cursor: 'not-allowed',
+            cursor: isAvailable ? 'pointer' : 'not-allowed',
             transition: `fill-opacity ${durMs}ms ease-out ${delayMs}ms, stroke-opacity ${durMs + 100}ms ease-out ${delayMs}ms, fill 220ms ease-out`,
           },
         } as Record<string, unknown>)
@@ -161,19 +172,34 @@ function OrganicNeighbor({
       <Path
         d={neighbor.d}
         fill={
-          isContinentView
-            ? isHovered
-              ? palette.neighbor.hover
-              : palette.surface.miniRegion
-            : isHovered
-              ? palette.neighbor.hover
-              : palette.neighbor.fill
+          isSelected
+            ? palette.accent.primary
+            : isAvailable
+              ? isHovered
+                ? palette.regions.sul.hover
+                : palette.regions.sul.fill
+              : isContinentView
+                ? isHovered
+                  ? palette.neighbor.hover
+                  : palette.surface.miniRegion
+                : isHovered
+                  ? palette.neighbor.hover
+                  : palette.neighbor.fill
         }
-        fillOpacity={targetFillOpacity}
-        stroke={isContinentView ? palette.territory.borderHover : palette.neighbor.border}
-        strokeOpacity={targetStrokeOpacity}
-        strokeWidth={isContinentView ? 1.05 : 0.9}
+        fillOpacity={isSelected ? 0.92 : isAvailable ? 0.96 : targetFillOpacity}
+        stroke={
+          isSelected
+            ? palette.territory.borderSelected
+            : isAvailable && isHovered
+              ? palette.territory.borderHover
+              : isContinentView
+                ? palette.territory.borderHover
+                : palette.neighbor.border
+        }
+        strokeOpacity={isSelected || isAvailable ? 1 : targetStrokeOpacity}
+        strokeWidth={isSelected ? 1.8 : isContinentView ? 1.05 : 0.9}
         strokeLinejoin="round"
+        onPress={isAvailable && onPress ? () => onPress(neighbor) : undefined}
         {...pathWebProps}
       />
       <G opacity={targetLabelOpacity} pointerEvents="none" {...labelWebProps}>
@@ -287,11 +313,13 @@ export function BrazilMap() {
   const [hoveredBrazilCell, setHoveredBrazilCell] = useState(false);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
 
   const selectState = useAtlasStore((s) => s.selectState);
+  const selectCountry = useAtlasStore((s) => s.selectCountry);
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
   const setCamera = useAtlasStore((s) => s.setCamera);
 
@@ -482,13 +510,17 @@ export function BrazilMap() {
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && useAtlasStore.getState().selectedStateId) {
+      if (event.key !== 'Escape') return;
+      const store = useAtlasStore.getState();
+      if (store.selectedStateId) {
         selectState(null);
+      } else if (store.selectedCountryEntityId) {
+        selectCountry(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectState]);
+  }, [selectCountry, selectState]);
 
   const animatedCanvasStyle = useAnimatedStyle(() => ({
     opacity: entranceOpacity.value,
@@ -578,6 +610,15 @@ export function BrazilMap() {
   const dismissSelection = () => {
     if (isDragInProgressOrRecent()) return;
     if (selectedStateId) selectState(null);
+    if (selectedCountryEntityId) selectCountry(null);
+  };
+
+  const handleNeighborPress = (neighbor: ProjectedNeighbor) => {
+    if (isDragInProgressOrRecent()) return;
+    const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
+    if (entityId) {
+      selectCountry(entityId);
+    }
   };
 
   return (
@@ -654,18 +695,25 @@ export function BrazilMap() {
 
             {/* Países vizinhos + Guiana Francesa (revelação orgânica a partir do Brasil) */}
             <G>
-              {neighbors.map((neighbor) => (
-                <OrganicNeighbor
-                  key={`neighbor-${neighbor.id}`}
-                  neighbor={neighbor}
-                  isContinentView={isContinentView}
-                  isHovered={hoveredNeighbor?.id === neighbor.id}
-                  selectedStateId={selectedStateId}
-                  palette={palette}
-                  reducedMotion={reducedMotion}
-                  onHover={setHoveredNeighbor}
-                />
-              ))}
+              {neighbors.map((neighbor) => {
+                const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
+                const isAvailable = Boolean(entityId);
+                return (
+                  <OrganicNeighbor
+                    key={`neighbor-${neighbor.id}`}
+                    neighbor={neighbor}
+                    isContinentView={isContinentView}
+                    isHovered={hoveredNeighbor?.id === neighbor.id}
+                    isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
+                    isAvailable={isAvailable}
+                    selectedStateId={selectedStateId}
+                    palette={palette}
+                    reducedMotion={reducedMotion}
+                    onHover={setHoveredNeighbor}
+                    onPress={handleNeighborPress}
+                  />
+                );
+              })}
             </G>
 
             {/* 27 territórios independentes (sempre montados: unificam-se progressivamente) */}
@@ -967,7 +1015,11 @@ export function BrazilMap() {
             {hoveredNeighbor.name}
           </Text>
           <Text style={styles.tooltipSub}>
-            {hoveredNeighbor.type === 'territory' ? 'TERRITÓRIO · EM BREVE' : 'EM BREVE'}
+            {AVAILABLE_NEIGHBOR_ENTITY_IDS[hoveredNeighbor.id]
+              ? 'EXPLORAR · 19 DEPARTAMENTOS'
+              : hoveredNeighbor.type === 'territory'
+                ? 'TERRITÓRIO · EM BREVE'
+                : 'EM BREVE'}
           </Text>
         </Animated.View>
       )}

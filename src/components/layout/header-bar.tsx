@@ -34,12 +34,21 @@ type ViewTransitionDoc = Document & {
 export function HeaderBar() {
   const scale = useAtlasStore((s) => s.scale);
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
+  const selectedDivisionId = useAtlasStore((s) => s.selectedDivisionId);
   const cameraScale = useAtlasStore((s) => s.camera.scale);
   const historyLength = useAtlasStore((s) => s.history.length);
   const goBack = useAtlasStore((s) => s.goBack);
   const { palette, isDark, toggleTheme } = useAtlasTheme();
-  const isContinentView = !selectedStateId && cameraScale < CONTINENT_SCALE_THRESHOLD;
-  const scaleLabel = isContinentView ? 'América do Sul' : SCALE_LABELS[scale];
+  const isContinentView = !selectedStateId && !selectedCountryEntityId && cameraScale < CONTINENT_SCALE_THRESHOLD;
+  const scaleLabel =
+    selectedCountryEntityId === 'country:ury'
+      ? selectedDivisionId
+        ? `Uruguai · ${selectedDivisionId.replace('country:ury:', '')}`
+        : 'Uruguai · 19 dep.'
+      : isContinentView
+        ? 'América do Sul'
+        : SCALE_LABELS[scale];
   const reducedMotion = useReducedMotionPreference();
 
   const iconRotation = useSharedValue(0);

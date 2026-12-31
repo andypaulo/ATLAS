@@ -21,6 +21,10 @@ interface AtlasStore {
   selectedStateId: string | null;
   hoveredStateId: string | null;
   activeRegionId: string | null;
+  /** País selecionado na camada continental (Fase 2), paralelo a selectedStateId do Brasil. */
+  selectedCountryEntityId: string | null;
+  /** Divisão administrativa de 1º nível selecionada dentro do país continental. */
+  selectedDivisionId: string | null;
   searchQuery: string;
   camera: CameraState;
   history: NavigationEntry[];
@@ -30,6 +34,8 @@ interface AtlasStore {
   selectState: (stateId: string | null) => void;
   setHoveredState: (stateId: string | null) => void;
   selectRegion: (regionId: string | null) => void;
+  selectCountry: (entityId: string | null) => void;
+  selectDivision: (divisionId: string | null) => void;
   setSearchQuery: (query: string) => void;
   setCamera: (patch: Partial<CameraState>) => void;
   zoomBy: (factor: number) => void;
@@ -43,6 +49,8 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
   selectedStateId: null,
   hoveredStateId: null,
   activeRegionId: null,
+  selectedCountryEntityId: null,
+  selectedDivisionId: null,
   searchQuery: '',
   camera: INITIAL_CAMERA,
   history: [],
@@ -55,6 +63,8 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
     const entry: NavigationEntry = { scale, regionId: activeRegionId, stateId: selectedStateId };
     set({
       selectedStateId: stateId,
+      selectedCountryEntityId: stateId ? null : get().selectedCountryEntityId,
+      selectedDivisionId: stateId ? null : get().selectedDivisionId,
       scale: stateId ? 'state' : activeRegionId ? 'region' : 'country',
       history: [...history.slice(-19), entry],
     });
@@ -70,9 +80,25 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
     set({
       activeRegionId: regionId,
       selectedStateId: null,
+      selectedCountryEntityId: null,
+      selectedDivisionId: null,
       scale: regionId ? 'region' : 'country',
       history: [...history.slice(-19), entry],
     });
+  },
+
+  selectCountry: (entityId) => {
+    if (entityId === get().selectedCountryEntityId && !get().selectedDivisionId) return;
+    set({
+      selectedCountryEntityId: entityId,
+      selectedDivisionId: null,
+      selectedStateId: entityId ? null : get().selectedStateId,
+      scale: entityId ? 'continent' : get().activeRegionId ? 'region' : 'country',
+    });
+  },
+
+  selectDivision: (divisionId) => {
+    set({ selectedDivisionId: divisionId });
   },
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),

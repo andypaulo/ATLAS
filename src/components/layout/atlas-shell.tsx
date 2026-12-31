@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomControls } from '@/components/layout/bottom-controls';
 import { ContextPanel } from '@/components/layout/context-panel';
+import { CountryContextPanel } from '@/components/layout/country-context-panel';
 import { HeaderBar } from '@/components/layout/header-bar';
 import { SearchBar } from '@/components/layout/search-bar';
 import { RegionFilterBar } from '@/components/navigation/region-filter-bar';
@@ -35,6 +36,7 @@ export function AtlasShell({ children }: AtlasShellProps) {
         pointerEvents="box-none"
       >
         <ContextPanel />
+        <CountryContextPanel />
       </View>
 
       {/* Overlays flutuantes (pointerEvents="box-none" preserva interação com o mapa) */}
