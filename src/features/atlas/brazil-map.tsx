@@ -44,10 +44,20 @@ import {
 } from '@/features/geography/brazil-projection';
 import {
   computeBrazilOverviewCamera,
+  computeCountryFocusCamera,
+  computeCountryRevealProgress,
   computeFocusCamera,
   computeUnificationProgress,
   computeZoomAtPoint,
+  screenToViewBox,
+  URUGUAY_REVEAL_END_SCALE,
+  URUGUAY_REVEAL_START_SCALE,
 } from '@/features/geography/screen-anchor';
+import {
+  getInPlaceUruguayContested,
+  getInPlaceUruguayDivisions,
+  type ProjectedAdminDivision,
+} from '@/features/geography/uruguay-projection';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography, type AtlasPalette } from '@/styles/tokens';
@@ -81,6 +91,7 @@ interface NeighborRevealProps {
   isHovered: boolean;
   isSelected: boolean;
   isAvailable: boolean;
+  revealProgress?: number;
   selectedStateId: string | null;
   palette: AtlasPalette;
   reducedMotion: boolean;
@@ -99,6 +110,7 @@ function OrganicNeighbor({
   isHovered,
   isSelected,
   isAvailable,
+  revealProgress = 0,
   selectedStateId,
   palette,
   reducedMotion,
@@ -109,9 +121,11 @@ function OrganicNeighbor({
   const delayMs = reducedMotion ? 0 : isContinentView ? order * 55 : 0;
   const durMs = reducedMotion ? 0 : isContinentView ? 420 : 260;
 
-  const targetFillOpacity = isContinentView ? 1 : selectedStateId ? 0.65 : 0.92;
-  const targetStrokeOpacity = isContinentView ? 1 : 0.75;
-  const targetLabelOpacity = isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78;
+  const cellFade = Math.max(0, 1 - revealProgress);
+  const targetFillOpacity = (isContinentView ? 1 : selectedStateId ? 0.65 : 0.92) * cellFade;
+  const targetStrokeOpacity = (isContinentView ? 1 : 0.75) * cellFade;
+  const targetLabelOpacity =
+    (isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78) * Math.max(0, 1 - revealProgress * 1.6);
 
   const [cx, cy] = neighbor.centroid;
   const isTerritory = neighbor.type === 'territory';
@@ -186,7 +200,7 @@ function OrganicNeighbor({
                   ? palette.neighbor.hover
                   : palette.neighbor.fill
         }
-        fillOpacity={isSelected ? 0.92 : isAvailable ? 0.96 : targetFillOpacity}
+        fillOpacity={(isSelected ? 0.92 : isAvailable ? 0.96 : targetFillOpacity) * cellFade}
         stroke={
           isSelected
             ? palette.territory.borderSelected
@@ -196,10 +210,11 @@ function OrganicNeighbor({
                 ? palette.territory.borderHover
                 : palette.neighbor.border
         }
-        strokeOpacity={isSelected || isAvailable ? 1 : targetStrokeOpacity}
+        strokeOpacity={(isSelected || isAvailable ? 1 : targetStrokeOpacity) * cellFade}
         strokeWidth={isSelected ? 1.8 : isContinentView ? 1.05 : 0.9}
         strokeLinejoin="round"
-        onPress={isAvailable && onPress ? () => onPress(neighbor) : undefined}
+        pointerEvents={revealProgress >= 0.4 ? 'none' : 'auto'}
+        onPress={isAvailable && onPress && revealProgress < 0.4 ? () => onPress(neighbor) : undefined}
         {...pathWebProps}
       />
       <G opacity={targetLabelOpacity} pointerEvents="none" {...labelWebProps}>
@@ -310,29 +325,62 @@ export function BrazilMap() {
   const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
   const brazilCountry = useMemo(() => getProjectedBrazilCountry(), []);
   const [hoveredNeighbor, setHoveredNeighbor] = useState<ProjectedNeighbor | null>(null);
+  const [hoveredDivision, setHoveredDivision] = useState<ProjectedAdminDivision | null>(null);
   const [hoveredBrazilCell, setHoveredBrazilCell] = useState(false);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
   const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
+  const selectedDivisionId = useAtlasStore((s) => s.selectedDivisionId);
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
 
   const selectState = useAtlasStore((s) => s.selectState);
   const selectCountry = useAtlasStore((s) => s.selectCountry);
+  const selectDivision = useAtlasStore((s) => s.selectDivision);
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
   const setCamera = useAtlasStore((s) => s.setCamera);
 
   const reducedMotion = useReducedMotionPreference();
 
   // Progresso contínuo e reversível de unificação (0 = 27 estados, 1 = célula única do Brasil)
-  const unifyProgress = computeUnificationProgress(camera.scale, selectedStateId !== null);
+  const unifyProgress = computeUnificationProgress(
+    camera.scale,
+    selectedStateId !== null || selectedCountryEntityId !== null,
+  );
   const isContinentView = unifyProgress >= 0.55;
   const statesBorderOpacity = Math.max(0, 1 - unifyProgress * 1.4);
   const statesLabelOpacity = Math.max(0, 1 - unifyProgress * 1.85);
   const unifiedFillOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.12) / 0.72));
   const unifiedBorderOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.25) / 0.65));
   const unifiedLabelOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.55) / 0.45));
+
+  // Revelação contínua in-place dos 19 departamentos do Uruguai ao dar zoom no país (Opção A)
+  const uruguayNeighbor = useMemo(
+    () => neighbors.find((n) => n.id === '858') ?? null,
+    [neighbors],
+  );
+  const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
+  const isNearUruguay = Boolean(
+    uruguayNeighbor &&
+      (selectedCountryEntityId === 'country:ury' ||
+        (centerVb[0] >= uruguayNeighbor.bounds.x - 55 &&
+          centerVb[0] <= uruguayNeighbor.bounds.x + uruguayNeighbor.bounds.width + 55 &&
+          centerVb[1] >= uruguayNeighbor.bounds.y - 55 &&
+          centerVb[1] <= uruguayNeighbor.bounds.y + uruguayNeighbor.bounds.height + 55)),
+  );
+  const uruguayReveal = isNearUruguay
+    ? computeCountryRevealProgress(camera.scale, URUGUAY_REVEAL_START_SCALE, URUGUAY_REVEAL_END_SCALE)
+    : 0;
+  const uruguayInPlaceDivisions = useMemo(
+    () => (uruguayReveal > 0 ? getInPlaceUruguayDivisions() : []),
+    [uruguayReveal],
+  );
+  const uruguayInPlaceContested = useMemo(
+    () => (uruguayReveal > 0 ? getInPlaceUruguayContested() : null),
+    [uruguayReveal],
+  );
+  const strokeCompensation = 1 / Math.sqrt(Math.max(1, camera.scale));
 
   // Atmosfera sutil de profundidade vinculada continuamente ao progresso de unificação
   const atmosphereProgress = useSharedValue(unifyProgress);
@@ -479,6 +527,8 @@ export function BrazilMap() {
   }, [entranceOpacity, entranceScale, reducedMotion]);
 
   useEffect(() => {
+    // Não sobrescreve a câmera quando o usuário está explorando um país continental (ex.: Uruguai)
+    if (selectedCountryEntityId) return;
     // Inicia focado no Brasil inteiro; ao selecionar uma UF, aproxima suavemente no estado.
     if (!selectedTerritory) {
       setCamera(brazilOverviewCamera);
@@ -489,7 +539,7 @@ export function BrazilMap() {
       height,
     });
     setCamera(target);
-  }, [brazilOverviewCamera, height, selectedTerritory, setCamera, width]);
+  }, [brazilOverviewCamera, height, selectedCountryEntityId, selectedTerritory, setCamera, width]);
 
   useEffect(() => {
     if (reducedMotion || dragTracker.active) {
@@ -618,7 +668,18 @@ export function BrazilMap() {
     const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
     if (entityId) {
       selectCountry(entityId);
+      setCamera(
+        computeCountryFocusCamera(neighbor.bounds, neighbor.centroid, { width, height }),
+      );
     }
+  };
+
+  const handleDivisionPress = (divisionId: string) => {
+    if (isDragInProgressOrRecent()) return;
+    if (selectedCountryEntityId !== 'country:ury') {
+      selectCountry('country:ury');
+    }
+    selectDivision(divisionId);
   };
 
   return (
@@ -706,6 +767,7 @@ export function BrazilMap() {
                     isHovered={hoveredNeighbor?.id === neighbor.id}
                     isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
                     isAvailable={isAvailable}
+                    revealProgress={neighbor.id === '858' ? uruguayReveal : 0}
                     selectedStateId={selectedStateId}
                     palette={palette}
                     reducedMotion={reducedMotion}
@@ -715,6 +777,106 @@ export function BrazilMap() {
                 );
               })}
             </G>
+
+            {/* Subdivisões in-place do Uruguai (Opção A — revelação contínua e reversível no zoom) */}
+            {uruguayReveal > 0 && (
+              <G
+                opacity={uruguayReveal}
+                pointerEvents={uruguayReveal >= 0.35 ? 'auto' : 'none'}
+              >
+                {uruguayInPlaceDivisions.map((div, idx) => {
+                  const isDivSelected = selectedDivisionId === div.id;
+                  const isDivHovered = hoveredDivision?.id === div.id;
+                  const toneKeys = ['norte', 'nordeste', 'centro-oeste', 'sudeste', 'sul'] as const;
+                  const tone = palette.regions[toneKeys[idx % toneKeys.length]];
+                  const webProps =
+                    Platform.OS === 'web'
+                      ? ({
+                          onPointerEnter: () => setHoveredDivision(div),
+                          onPointerLeave: () => setHoveredDivision(null),
+                          style: { cursor: 'pointer' },
+                        } as Record<string, unknown>)
+                      : {};
+
+                  return (
+                    <Path
+                      key={`in-place-${div.id}`}
+                      d={div.d}
+                      fill={isDivSelected ? palette.accent.primary : isDivHovered ? tone.hover : tone.fill}
+                      fillOpacity={selectedDivisionId && !isDivSelected ? 0.58 : 1}
+                      stroke={
+                        isDivSelected
+                          ? palette.territory.borderSelected
+                          : isDivHovered
+                            ? palette.territory.borderHover
+                            : palette.territory.border
+                      }
+                      strokeWidth={(isDivSelected ? 1.8 : isDivHovered ? 1.3 : 0.75) * strokeCompensation}
+                      strokeLinejoin="round"
+                      onPress={() => handleDivisionPress(div.id)}
+                      {...webProps}
+                    />
+                  );
+                })}
+
+                {/* Alvo ampliado para Montevidéu (menor departamento do Uruguai) */}
+                {uruguayInPlaceDivisions
+                  .filter((d) => d.officialCode === 'UY-MO')
+                  .map((mvd) => (
+                    <Circle
+                      key="in-place-mvd-hit"
+                      cx={mvd.centroid[0]}
+                      cy={mvd.centroid[1]}
+                      r={3.2}
+                      fill="transparent"
+                      onPress={() => handleDivisionPress(mvd.id)}
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            onPointerEnter: () => setHoveredDivision(mvd),
+                            onPointerLeave: () => setHoveredDivision(null),
+                            style: { cursor: 'pointer' },
+                          } as Record<string, unknown>)
+                        : {})}
+                    />
+                  ))}
+
+                {/* Limite contestado (Rincón de Artigas) — traço discreto e não clicável */}
+                {uruguayInPlaceContested && (
+                  <Path
+                    d={uruguayInPlaceContested.d}
+                    fill={palette.neighbor.fill}
+                    fillOpacity={0.7}
+                    stroke={isDark ? '#FBBF24' : '#B45309'}
+                    strokeWidth={0.9 * strokeCompensation}
+                    strokeDasharray="1.8 1.2"
+                    pointerEvents="none"
+                  />
+                )}
+
+                {/* Siglas dos departamentos aparecem quando o zoom já oferece leitura confortável */}
+                {uruguayReveal >= 0.72 && (
+                  <G pointerEvents="none" opacity={Math.min(1, (uruguayReveal - 0.72) / 0.28)}>
+                    {uruguayInPlaceDivisions.map((div) => {
+                      const isDivSelected = selectedDivisionId === div.id;
+                      const isDivHovered = hoveredDivision?.id === div.id;
+                      return (
+                        <SvgText
+                          key={`in-place-lbl-${div.id}`}
+                          x={div.centroid[0]}
+                          y={div.centroid[1] + 1.1}
+                          fill={isDivSelected ? '#FFFFFF' : palette.text.primary}
+                          fontSize={(isDivSelected || isDivHovered ? 3.2 : 2.6) * (camera.scale >= 6 ? 0.92 : 1)}
+                          fontWeight={isDivSelected || isDivHovered ? '800' : '700'}
+                          textAnchor="middle"
+                        >
+                          {div.officialCode.replace('UY-', '')}
+                        </SvgText>
+                      );
+                    })}
+                  </G>
+                )}
+              </G>
+            )}
 
             {/* 27 territórios independentes (sempre montados: unificam-se progressivamente) */}
             <G pointerEvents={unifyProgress >= 0.65 ? 'none' : 'auto'}>
@@ -1004,7 +1166,7 @@ export function BrazilMap() {
       )}
 
       {/* Aviso discreto de indisponibilidade no hover (América do Sul - em breve) */}
-      {hoveredNeighbor && !hoveredTerritory && (
+      {hoveredNeighbor && !hoveredTerritory && !hoveredDivision && (
         <Animated.View
           entering={getTooltipEntering(reducedMotion)}
           exiting={getFadeExiting(reducedMotion)}
@@ -1021,6 +1183,21 @@ export function BrazilMap() {
                 ? 'TERRITÓRIO · EM BREVE'
                 : 'EM BREVE'}
           </Text>
+        </Animated.View>
+      )}
+
+      {/* Identificação no hover dos departamentos do Uruguai (revelação in-place) */}
+      {hoveredDivision && (
+        <Animated.View
+          entering={getTooltipEntering(reducedMotion)}
+          exiting={getFadeExiting(reducedMotion)}
+          style={[styles.tooltip, { backgroundColor: palette.surface.tooltipBg }]}
+          pointerEvents="none"
+        >
+          <Text style={[styles.tooltipText, { color: palette.text.inverse }]}>
+            {hoveredDivision.name} ({hoveredDivision.officialCode})
+          </Text>
+          <Text style={styles.tooltipSub}>URUGUAI · DEPARTAMENTO</Text>
         </Animated.View>
       )}
     </View>

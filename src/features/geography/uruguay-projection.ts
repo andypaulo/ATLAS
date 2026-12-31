@@ -1,6 +1,7 @@
 import { geoArea, geoMercator, geoPath } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 
+import { getSharedGeoPathGenerator } from '@/features/geography/brazil-projection';
 import {
   URUGUAY_CONTESTED_FEATURE_NOTE,
   URUGUAY_DIVISIONS_BY_CODE,
@@ -138,4 +139,71 @@ export function getProjectedUruguayDivisions(): ProjectedAdminDivision[] {
 export function getProjectedUruguayContested(): ProjectedAdminDivision | null {
   ensureUruguayProjection();
   return cachedContested;
+}
+
+let cachedInPlaceDivisions: ProjectedAdminDivision[] | null = null;
+let cachedInPlaceContested: ProjectedAdminDivision | null = null;
+
+function ensureInPlaceUruguayProjection() {
+  if (cachedInPlaceDivisions) return;
+
+  const collection = rawUruguayAdm1 as unknown as FeatureCollection<
+    Geometry,
+    UruguayFeatureProps
+  >;
+  const rewound = collection.features.map(rewindFeature);
+  const pathGenerator = getSharedGeoPathGenerator();
+
+  const divisions: ProjectedAdminDivision[] = [];
+  let contested: ProjectedAdminDivision | null = null;
+
+  for (const item of rewound) {
+    const d = pathGenerator(item);
+    if (!d) continue;
+
+    const rawCentroid = pathGenerator.centroid(item);
+    const [[x0, y0], [x1, y1]] = pathGenerator.bounds(item);
+    const centroid: [number, number] = [
+      Number.isFinite(rawCentroid[0]) ? rawCentroid[0] : (x0 + x1) / 2,
+      Number.isFinite(rawCentroid[1]) ? rawCentroid[1] : (y0 + y1) / 2,
+    ];
+
+    if (item.properties.shapeID === URUGUAY_CONTESTED_FEATURE_NOTE.shapeID) {
+      contested = {
+        id: 'country:ury:contested',
+        officialCode: item.properties.shapeISO,
+        name: 'Rincón de Artigas (limite contestado)',
+        d,
+        centroid,
+        area: geoArea(item),
+        isContested: true,
+      };
+      continue;
+    }
+
+    const meta = URUGUAY_DIVISIONS_BY_CODE[item.properties.shapeISO];
+    divisions.push({
+      id: meta?.id ?? `country:ury:${item.properties.shapeISO}`,
+      officialCode: item.properties.shapeISO,
+      name: meta?.name ?? item.properties.shapeName,
+      d,
+      centroid,
+      area: geoArea(item),
+    });
+  }
+
+  cachedInPlaceDivisions = divisions.sort((a, b) => b.area - a.area);
+  cachedInPlaceContested = contested;
+}
+
+/** Retorna os 19 departamentos projetados diretamente no viewBox continental (960×820). */
+export function getInPlaceUruguayDivisions(): ProjectedAdminDivision[] {
+  ensureInPlaceUruguayProjection();
+  return cachedInPlaceDivisions ?? [];
+}
+
+/** Retorna o polígono de limite contestado (Rincón de Artigas) no viewBox continental. */
+export function getInPlaceUruguayContested(): ProjectedAdminDivision | null {
+  ensureInPlaceUruguayProjection();
+  return cachedInPlaceContested;
 }

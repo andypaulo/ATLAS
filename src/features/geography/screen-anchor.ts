@@ -26,7 +26,7 @@ const SAFE_TOP = 76;
 const SAFE_BOTTOM = 72;
 
 export const MIN_CAMERA_ZOOM = 0.9;
-export const MAX_CAMERA_ZOOM = 6;
+export const MAX_CAMERA_ZOOM = 12;
 /** Abaixo deste zoom, o mapa transiciona da escala Brasil (27 UFs) para América do Sul. */
 export const CONTINENT_SCALE_THRESHOLD = 1.28;
 export const TO_CONTINENT_THRESHOLD = 1.24;
@@ -34,6 +34,23 @@ export const TO_COUNTRY_THRESHOLD = 1.34;
 /** Faixa contínua de zoom em que os 27 estados se unificam progressivamente em 1 célula. */
 export const UNIFY_START_SCALE = 1.48;
 export const UNIFY_END_SCALE = 1.12;
+/** Faixa contínua de zoom em que o Uruguai revela seus 19 departamentos in-place. */
+export const URUGUAY_REVEAL_START_SCALE = 2.8;
+export const URUGUAY_REVEAL_END_SCALE = 4.5;
+
+/**
+ * Retorna o progresso contínuo (0 = célula única do país, 1 = subdivisões ADM1 visíveis)
+ * diretamente vinculado ao zoom atual da câmera. Totalmente reversível.
+ */
+export function computeCountryRevealProgress(
+  scale: number,
+  startScale: number,
+  endScale: number,
+): number {
+  if (endScale <= startScale) return scale >= endScale ? 1 : 0;
+  const raw = (scale - startScale) / (endScale - startScale);
+  return Math.min(1, Math.max(0, raw));
+}
 
 /**
  * Retorna o progresso contínuo (0 = 27 estados divididos, 1 = Brasil unificado)
@@ -196,6 +213,71 @@ export function viewBoxToScreen(
     cx + (baseX - cx) * camera.scale + camera.translateX,
     cy + (baseY - cy) * camera.scale + camera.translateY,
   ];
+}
+
+/**
+ * Inverso de `viewBoxToScreen`: converte um ponto da viewport (ex.: centro da tela)
+ * para coordenadas do viewBox SVG (960×820), permitindo detectar qual país está em foco no zoom.
+ */
+export function screenToViewBox(
+  screenX: number,
+  screenY: number,
+  viewport: Viewport,
+  camera: CameraState,
+): [number, number] {
+  const fitScale = Math.min(
+    viewport.width / BRAZIL_VIEWBOX.width,
+    viewport.height / BRAZIL_VIEWBOX.height,
+  );
+  const offsetX = (viewport.width - BRAZIL_VIEWBOX.width * fitScale) / 2;
+  const offsetY = (viewport.height - BRAZIL_VIEWBOX.height * fitScale) / 2;
+
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+  const safeScale = Math.max(0.001, camera.scale);
+
+  const baseX = (screenX - cx - camera.translateX) / safeScale + cx;
+  const baseY = (screenY - cy - camera.translateY) / safeScale + cy;
+
+  return [(baseX - offsetX) / fitScale, (baseY - offsetY) / fitScale];
+}
+
+/**
+ * Calcula a câmera cinematográfica para focar um país continental e revelar suas
+ * subdivisões ADM1 confortavelmente dentro da área livre da viewport.
+ */
+export function computeCountryFocusCamera(
+  bounds: Bounds,
+  centroid: [number, number],
+  viewport: Viewport,
+  minScale = 5.2,
+): CameraState {
+  const fitScale = Math.min(
+    viewport.width / BRAZIL_VIEWBOX.width,
+    viewport.height / BRAZIL_VIEWBOX.height,
+  );
+  const offsetX = (viewport.width - BRAZIL_VIEWBOX.width * fitScale) / 2;
+  const offsetY = (viewport.height - BRAZIL_VIEWBOX.height * fitScale) / 2;
+
+  const targetScale = Math.min(
+    (BRAZIL_VIEWBOX.width * 0.42) / Math.max(12, bounds.width),
+    (BRAZIL_VIEWBOX.height * 0.46) / Math.max(12, bounds.height),
+  );
+  const scale = Math.min(MAX_CAMERA_ZOOM, Math.max(minScale, targetScale));
+
+  const baseX = offsetX + centroid[0] * fitScale;
+  const baseY = offsetY + centroid[1] * fitScale;
+  const cx = viewport.width / 2;
+  const cy = viewport.height / 2;
+
+  const focusBiasX = viewport.width >= 900 ? -viewport.width * 0.1 : 0;
+  const focusBiasY = viewport.width < 900 ? -viewport.height * 0.15 : 0;
+
+  return clampCamera({
+    scale,
+    translateX: focusBiasX - (baseX - cx) * scale,
+    translateY: focusBiasY - (baseY - cy) * scale,
+  });
 }
 
 /**
