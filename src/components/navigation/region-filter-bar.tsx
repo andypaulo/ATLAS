@@ -33,7 +33,7 @@ export function RegionFilterBar() {
   );
   const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
   const isZoomedOnUruguay = Boolean(
-    uruguayBounds && camera.scale >= 1.65 && isPointNearBounds(centerVb, uruguayBounds, 32),
+    uruguayBounds && camera.scale >= 1.9 && isPointNearBounds(centerVb, uruguayBounds, 12),
   );
 
   // Oculta o filtro regional do Brasil na escala continental, no Country Experience ou ao explorar outro país

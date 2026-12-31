@@ -1,5 +1,5 @@
-import { Compass, MapPin } from 'lucide-react-native';
-import { useState } from 'react';
+import { ChevronLeft, ChevronRight, Compass, MapPin } from 'lucide-react-native';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -18,10 +18,11 @@ interface InteractiveTimelineProps {
   onLocateDivision?: (divisionCode: string) => void;
 }
 
+const RAIL_CARD_STEP = 188;
+
 /**
- * Linha do tempo editorial interativa.
- * Selecionar qualquer marco abre sua apresentação contextual com imagem/documento,
- * explicação, consequências, atalho para localizar no mapa e fontes rastreáveis.
+ * Linha do tempo editorial interativa com barra de navegação horizontal (anterior/próximo)
+ * e indicador de progresso.
  */
 export function InteractiveTimeline({
   events,
@@ -33,29 +34,89 @@ export function InteractiveTimeline({
   const { palette } = useAtlasTheme();
   const reducedMotion = useReducedMotionPreference();
   const [activeId, setActiveId] = useState<string>(events[0]?.id ?? '');
+  const railRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const activeEvent = events.find((e) => e.id === activeId) ?? events[0];
+  const activeIndex = Math.max(
+    0,
+    events.findIndex((e) => e.id === activeId),
+  );
+  const activeEvent = events[activeIndex] ?? events[0];
   if (!activeEvent) return null;
 
   const primaryMedia = activeEvent.mediaIds
     .map((id) => mediaMap[id])
     .find((m): m is EditorialMedia => Boolean(m));
 
+  const goToIndex = (nextIdx: number) => {
+    const clamped = Math.min(events.length - 1, Math.max(0, nextIdx));
+    const target = events[clamped];
+    if (!target) return;
+    setActiveId(target.id);
+    if (isWide) {
+      railRef.current?.scrollTo({
+        x: Math.max(0, (clamped - 1) * RAIL_CARD_STEP),
+        animated: !reducedMotion,
+      });
+    }
+  };
+
   return (
     <View style={styles.root}>
+      {/* Barra de navegação da linha do tempo (anterior / progresso / próximo) */}
+      <View style={styles.navBar}>
+        <Text style={[styles.navCounter, { color: palette.text.muted }]}>
+          Marco {activeIndex + 1} de {events.length}
+        </Text>
+        <View style={styles.navButtons}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Marco anterior"
+            disabled={activeIndex === 0}
+            onPress={() => goToIndex(activeIndex - 1)}
+            style={({ pressed }) => [
+              styles.navBtn,
+              {
+                borderColor: palette.surface.border,
+                backgroundColor: palette.surface.pill,
+                opacity: activeIndex === 0 ? 0.4 : pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <ChevronLeft size={15} color={palette.text.primary} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Próximo marco"
+            disabled={activeIndex === events.length - 1}
+            onPress={() => goToIndex(activeIndex + 1)}
+            style={({ pressed }) => [
+              styles.navBtn,
+              {
+                borderColor: palette.surface.border,
+                backgroundColor: palette.surface.pill,
+                opacity: activeIndex === events.length - 1 ? 0.4 : pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <ChevronRight size={15} color={palette.text.primary} />
+          </Pressable>
+        </View>
+      </View>
+
       <ScrollView
+        ref={railRef}
         horizontal={isWide}
-        showsHorizontalScrollIndicator={false}
+        showsHorizontalScrollIndicator={isWide}
         contentContainerStyle={isWide ? styles.railHorizontal : styles.railVertical}
       >
-        {events.map((event) => {
+        {events.map((event, idx) => {
           const isSelected = event.id === activeEvent.id;
           return (
             <Pressable
               key={event.id}
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
-              onPress={() => setActiveId(event.id)}
+              onPress={() => goToIndex(idx)}
               style={({ pressed }) => [
                 styles.railItem,
                 isWide && styles.railItemWide,
@@ -172,11 +233,36 @@ export function InteractiveTimeline({
 
 const styles = StyleSheet.create({
   root: {
-    gap: Spacing.md,
+    gap: Spacing.sm + 2,
+  },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  navCounter: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  navButtons: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  navBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   railHorizontal: {
     gap: Spacing.sm,
-    paddingBottom: 2,
+    paddingBottom: 10,
   },
   railVertical: {
     gap: Spacing.xs,
@@ -207,11 +293,11 @@ const styles = StyleSheet.create({
   detailPane: {
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    paddingVertical: Spacing.lg,
+    paddingVertical: Spacing.md + 2,
     gap: Spacing.md,
   },
   detailHeader: {
-    gap: 6,
+    gap: 5,
   },
   detailDate: {
     fontFamily: Typography.fontFamily.sans,
@@ -222,33 +308,33 @@ const styles = StyleSheet.create({
   },
   detailTitle: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
-    lineHeight: 28,
+    lineHeight: 26,
   },
   detailSummary: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13.5,
+    lineHeight: 20,
     fontWeight: '500',
   },
   narrativeGrid: {
     gap: Spacing.md,
   },
   narrativeBlock: {
-    gap: 5,
+    gap: 4,
   },
   microHeading: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.9,
     textTransform: 'uppercase',
   },
   body: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 14,
-    lineHeight: 22,
+    fontSize: 13.5,
+    lineHeight: 21,
   },
   locateRow: {
     flexDirection: 'row',

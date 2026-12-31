@@ -62,7 +62,7 @@ export function HeaderBar() {
   );
   const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
   const isZoomedOnUruguay = Boolean(
-    uruguayBounds && cameraScale >= 1.65 && isPointNearBounds(centerVb, uruguayBounds, 32),
+    uruguayBounds && cameraScale >= 1.9 && isPointNearBounds(centerVb, uruguayBounds, 12),
   );
   const isContinentView =
     !selectedStateId &&

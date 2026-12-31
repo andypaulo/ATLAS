@@ -122,7 +122,10 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
   },
 
   closeCountryExperience: () => {
-    set({ activeExperienceEntityId: null });
+    set((state) => ({
+      activeExperienceEntityId: null,
+      selectedCountryEntityId: state.selectedDivisionId ? state.selectedCountryEntityId : null,
+    }));
   },
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),

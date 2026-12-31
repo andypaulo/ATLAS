@@ -357,14 +357,17 @@ export function BrazilMap() {
   );
   const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
   const isCenterNearUruguay = Boolean(
-    uruguayNeighbor && isPointNearBounds(centerVb, uruguayNeighbor.bounds, 32),
+    uruguayNeighbor && isPointNearBounds(centerVb, uruguayNeighbor.bounds, 12),
   );
   const isNearUruguay = Boolean(
-    selectedCountryEntityId === 'country:ury' || isCenterNearUruguay,
+    (selectedCountryEntityId === 'country:ury' &&
+      (activeExperienceEntityId === 'country:ury' || selectedDivisionId !== null)) ||
+      isCenterNearUruguay,
   );
   const isExploringUruguay =
-    selectedCountryEntityId === 'country:ury' ||
-    (isCenterNearUruguay && camera.scale >= 1.65);
+    (selectedCountryEntityId === 'country:ury' &&
+      (activeExperienceEntityId === 'country:ury' || selectedDivisionId !== null)) ||
+    (isCenterNearUruguay && camera.scale >= 1.9);
 
   // Mantém o Brasil unificado quando o usuário está explorando o Uruguai ou no Country Experience
   const baseUnifyProgress = computeUnificationProgress(
@@ -708,7 +711,9 @@ export function BrazilMap() {
       return;
     }
     if (entityId === 'country:ury' && uruguayNeighbor) {
-      selectCountry('country:ury');
+      // Não prende selectedCountryEntityId como 'country:ury' se o usuário depois pan/zoom pro Brasil:
+      // a câmera centrada no Uruguai já ativa a revelação in-place automaticamente!
+      selectCountry(null);
       setCamera(
         computeCountryFocusCamera(uruguayNeighbor.bounds, uruguayNeighbor.centroid, {
           width,
