@@ -35,8 +35,21 @@ export const TO_COUNTRY_THRESHOLD = 1.34;
 export const UNIFY_START_SCALE = 1.48;
 export const UNIFY_END_SCALE = 1.12;
 /** Faixa contínua de zoom em que o Uruguai revela seus 19 departamentos in-place. */
-export const URUGUAY_REVEAL_START_SCALE = 2.8;
-export const URUGUAY_REVEAL_END_SCALE = 4.5;
+export const URUGUAY_REVEAL_START_SCALE = 2.0;
+export const URUGUAY_REVEAL_END_SCALE = 3.4;
+
+export function isPointNearBounds(
+  point: [number, number],
+  bounds: Bounds,
+  padding = 0,
+): boolean {
+  return (
+    point[0] >= bounds.x - padding &&
+    point[0] <= bounds.x + bounds.width + padding &&
+    point[1] >= bounds.y - padding &&
+    point[1] <= bounds.y + bounds.height + padding
+  );
+}
 
 /**
  * Retorna o progresso contínuo (0 = célula única do país, 1 = subdivisões ADM1 visíveis)

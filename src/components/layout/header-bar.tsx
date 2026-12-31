@@ -1,6 +1,14 @@
 import { ArrowLeft, Compass, Globe2, Moon, MoonStar } from 'lucide-react-native';
-import { useEffect } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { useEffect, useMemo } from 'react';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+} from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -11,7 +19,13 @@ import Animated, {
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
-import { CONTINENT_SCALE_THRESHOLD } from '@/features/geography/screen-anchor';
+import { getProjectedSouthAmericaNeighbors } from '@/features/geography/brazil-projection';
+import {
+  CONTINENT_SCALE_THRESHOLD,
+  isPointNearBounds,
+  screenToViewBox,
+  URUGUAY_REVEAL_START_SCALE,
+} from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography } from '@/styles/tokens';
@@ -32,20 +46,36 @@ type ViewTransitionDoc = Document & {
 
 /** Cabeçalho discreto do ATLAS com logo, escala atual, botão de tema animado e histórico. */
 export function HeaderBar() {
+  const { width, height } = useWindowDimensions();
   const scale = useAtlasStore((s) => s.scale);
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
   const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
   const selectedDivisionId = useAtlasStore((s) => s.selectedDivisionId);
-  const cameraScale = useAtlasStore((s) => s.camera.scale);
+  const camera = useAtlasStore((s) => s.camera);
+  const cameraScale = camera.scale;
   const historyLength = useAtlasStore((s) => s.history.length);
   const goBack = useAtlasStore((s) => s.goBack);
   const { palette, isDark, toggleTheme } = useAtlasTheme();
-  const isContinentView = !selectedStateId && !selectedCountryEntityId && cameraScale < CONTINENT_SCALE_THRESHOLD;
+  const uruguayBounds = useMemo(
+    () => getProjectedSouthAmericaNeighbors().find((n) => n.id === '858')?.bounds ?? null,
+    [],
+  );
+  const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
+  const isZoomedOnUruguay = Boolean(
+    uruguayBounds && cameraScale >= 1.65 && isPointNearBounds(centerVb, uruguayBounds, 32),
+  );
+  const isContinentView =
+    !selectedStateId &&
+    !selectedCountryEntityId &&
+    !isZoomedOnUruguay &&
+    cameraScale < CONTINENT_SCALE_THRESHOLD;
   const scaleLabel =
-    selectedCountryEntityId === 'country:ury'
+    selectedCountryEntityId === 'country:ury' || isZoomedOnUruguay
       ? selectedDivisionId
         ? `Uruguai · ${selectedDivisionId.replace('country:ury:', '')}`
-        : 'Uruguai · 19 dep.'
+        : cameraScale >= URUGUAY_REVEAL_START_SCALE || selectedCountryEntityId === 'country:ury'
+          ? 'Uruguai · 19 dep.'
+          : 'Uruguai'
       : isContinentView
         ? 'América do Sul'
         : SCALE_LABELS[scale];

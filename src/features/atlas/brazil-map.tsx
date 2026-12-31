@@ -49,6 +49,7 @@ import {
   computeFocusCamera,
   computeUnificationProgress,
   computeZoomAtPoint,
+  isPointNearBounds,
   screenToViewBox,
   URUGUAY_REVEAL_END_SCALE,
   URUGUAY_REVEAL_START_SCALE,
@@ -92,6 +93,7 @@ interface NeighborRevealProps {
   isSelected: boolean;
   isAvailable: boolean;
   revealProgress?: number;
+  strokeCompensation?: number;
   selectedStateId: string | null;
   palette: AtlasPalette;
   reducedMotion: boolean;
@@ -111,6 +113,7 @@ function OrganicNeighbor({
   isSelected,
   isAvailable,
   revealProgress = 0,
+  strokeCompensation = 1,
   selectedStateId,
   palette,
   reducedMotion,
@@ -211,7 +214,7 @@ function OrganicNeighbor({
                 : palette.neighbor.border
         }
         strokeOpacity={(isSelected || isAvailable ? 1 : targetStrokeOpacity) * cellFade}
-        strokeWidth={isSelected ? 1.8 : isContinentView ? 1.05 : 0.9}
+        strokeWidth={(isSelected ? 1.8 : isContinentView ? 1.05 : 0.9) * strokeCompensation}
         strokeLinejoin="round"
         pointerEvents={revealProgress >= 0.4 ? 'none' : 'auto'}
         onPress={isAvailable && onPress && revealProgress < 0.4 ? () => onPress(neighbor) : undefined}
@@ -343,11 +346,31 @@ export function BrazilMap() {
 
   const reducedMotion = useReducedMotionPreference();
 
-  // Progresso contínuo e reversível de unificação (0 = 27 estados, 1 = célula única do Brasil)
-  const unifyProgress = computeUnificationProgress(
-    camera.scale,
-    selectedStateId !== null || selectedCountryEntityId !== null,
+  // Revelação contínua in-place dos 19 departamentos do Uruguai ao dar zoom no país (Opção A)
+  const uruguayNeighbor = useMemo(
+    () => neighbors.find((n) => n.id === '858') ?? null,
+    [neighbors],
   );
+  const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
+  const isCenterNearUruguay = Boolean(
+    uruguayNeighbor && isPointNearBounds(centerVb, uruguayNeighbor.bounds, 32),
+  );
+  const isNearUruguay = Boolean(
+    selectedCountryEntityId === 'country:ury' || isCenterNearUruguay,
+  );
+  const isExploringUruguay =
+    selectedCountryEntityId === 'country:ury' ||
+    (isCenterNearUruguay && camera.scale >= 1.65);
+
+  // Progresso contínuo e reversível de unificação (0 = 27 estados, 1 = célula única do Brasil).
+  // Mantém o Brasil unificado quando o usuário está explorando o Uruguai (evita os 27 estados
+  // saltarem na tela ao dar zoom no Uruguai ou ao dar zoom out com o painel do Uruguai aberto).
+  const baseUnifyProgress = computeUnificationProgress(
+    camera.scale,
+    selectedStateId !== null,
+  );
+  const unifyProgress =
+    selectedStateId === null && isExploringUruguay ? 1 : baseUnifyProgress;
   const isContinentView = unifyProgress >= 0.55;
   const statesBorderOpacity = Math.max(0, 1 - unifyProgress * 1.4);
   const statesLabelOpacity = Math.max(0, 1 - unifyProgress * 1.85);
@@ -355,20 +378,6 @@ export function BrazilMap() {
   const unifiedBorderOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.25) / 0.65));
   const unifiedLabelOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.55) / 0.45));
 
-  // Revelação contínua in-place dos 19 departamentos do Uruguai ao dar zoom no país (Opção A)
-  const uruguayNeighbor = useMemo(
-    () => neighbors.find((n) => n.id === '858') ?? null,
-    [neighbors],
-  );
-  const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
-  const isNearUruguay = Boolean(
-    uruguayNeighbor &&
-      (selectedCountryEntityId === 'country:ury' ||
-        (centerVb[0] >= uruguayNeighbor.bounds.x - 55 &&
-          centerVb[0] <= uruguayNeighbor.bounds.x + uruguayNeighbor.bounds.width + 55 &&
-          centerVb[1] >= uruguayNeighbor.bounds.y - 55 &&
-          centerVb[1] <= uruguayNeighbor.bounds.y + uruguayNeighbor.bounds.height + 55)),
-  );
   const uruguayReveal = isNearUruguay
     ? computeCountryRevealProgress(camera.scale, URUGUAY_REVEAL_START_SCALE, URUGUAY_REVEAL_END_SCALE)
     : 0;
@@ -768,6 +777,7 @@ export function BrazilMap() {
                     isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
                     isAvailable={isAvailable}
                     revealProgress={neighbor.id === '858' ? uruguayReveal : 0}
+                    strokeCompensation={strokeCompensation}
                     selectedStateId={selectedStateId}
                     palette={palette}
                     reducedMotion={reducedMotion}
@@ -1099,11 +1109,12 @@ export function BrazilMap() {
                       : palette.territory.borderHover
                   }
                   strokeOpacity={unifiedBorderOpacity}
-                  strokeWidth={hoveredBrazilCell ? 2.1 : 1.5}
+                  strokeWidth={(hoveredBrazilCell ? 2.1 : 1.5) * strokeCompensation}
                   strokeLinejoin="round"
                   onPress={() => {
                     if (isDragInProgressOrRecent()) return;
                     setHoveredBrazilCell(false);
+                    if (selectedCountryEntityId) selectCountry(null);
                     setCamera(brazilOverviewCamera);
                   }}
                   {...(Platform.OS === 'web'
