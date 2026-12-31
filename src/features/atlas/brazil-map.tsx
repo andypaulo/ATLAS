@@ -55,6 +55,7 @@ import {
   URUGUAY_REVEAL_END_SCALE,
   URUGUAY_REVEAL_START_SCALE,
 } from '@/features/geography/screen-anchor';
+import { getInPlaceParaguayDivisions } from '@/features/geography/paraguay-projection';
 import {
   getInPlaceUruguayContested,
   getInPlaceUruguayDivisions,
@@ -85,6 +86,7 @@ const REVEAL_ORDER: Record<string, number> = {
 /** Países vizinhos já disponíveis para exploração na Fase 2 (UN M49 -> entityId). */
 const AVAILABLE_NEIGHBOR_ENTITY_IDS: Record<string, string> = {
   '858': 'country:ury', // Uruguai — piloto Onda 1
+  '600': 'country:pry', // Paraguai — Onda 1
 };
 
 interface NeighborRevealProps {
@@ -355,27 +357,44 @@ export function BrazilMap() {
     () => neighbors.find((n) => n.id === '858') ?? null,
     [neighbors],
   );
+  const paraguayNeighbor = useMemo(
+    () => neighbors.find((n) => n.id === '600') ?? null,
+    [neighbors],
+  );
   const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
   const isCenterNearUruguay = Boolean(
     uruguayNeighbor && isPointNearBounds(centerVb, uruguayNeighbor.bounds, 12),
+  );
+  const isCenterNearParaguay = Boolean(
+    paraguayNeighbor && isPointNearBounds(centerVb, paraguayNeighbor.bounds, 12),
   );
   const isNearUruguay = Boolean(
     (selectedCountryEntityId === 'country:ury' &&
       (activeExperienceEntityId === 'country:ury' || selectedDivisionId !== null)) ||
       isCenterNearUruguay,
   );
+  const isNearParaguay = Boolean(
+    (selectedCountryEntityId === 'country:pry' &&
+      (activeExperienceEntityId === 'country:pry' || selectedDivisionId !== null)) ||
+      isCenterNearParaguay,
+  );
   const isExploringUruguay =
     (selectedCountryEntityId === 'country:ury' &&
       (activeExperienceEntityId === 'country:ury' || selectedDivisionId !== null)) ||
     (isCenterNearUruguay && camera.scale >= 1.9);
+  const isExploringParaguay =
+    (selectedCountryEntityId === 'country:pry' &&
+      (activeExperienceEntityId === 'country:pry' || selectedDivisionId !== null)) ||
+    (isCenterNearParaguay && camera.scale >= 1.9);
 
-  // Mantém o Brasil unificado quando o usuário está explorando o Uruguai ou no Country Experience
+  // Mantém o Brasil unificado quando o usuário está explorando Uruguai/Paraguai ou no Country Experience
   const baseUnifyProgress = computeUnificationProgress(
     camera.scale,
     selectedStateId !== null,
   );
   const unifyProgress =
-    selectedStateId === null && (isExploringUruguay || activeExperienceEntityId !== null)
+    selectedStateId === null &&
+    (isExploringUruguay || isExploringParaguay || activeExperienceEntityId !== null)
       ? 1
       : baseUnifyProgress;
   const isContinentView = unifyProgress >= 0.55;
@@ -388,6 +407,9 @@ export function BrazilMap() {
   const uruguayReveal = isNearUruguay
     ? computeCountryRevealProgress(camera.scale, URUGUAY_REVEAL_START_SCALE, URUGUAY_REVEAL_END_SCALE)
     : 0;
+  const paraguayReveal = isNearParaguay
+    ? computeCountryRevealProgress(camera.scale, URUGUAY_REVEAL_START_SCALE, URUGUAY_REVEAL_END_SCALE)
+    : 0;
   const uruguayInPlaceDivisions = useMemo(
     () => (uruguayReveal > 0 ? getInPlaceUruguayDivisions() : []),
     [uruguayReveal],
@@ -395,6 +417,10 @@ export function BrazilMap() {
   const uruguayInPlaceContested = useMemo(
     () => (uruguayReveal > 0 ? getInPlaceUruguayContested() : null),
     [uruguayReveal],
+  );
+  const paraguayInPlaceDivisions = useMemo(
+    () => (paraguayReveal > 0 ? getInPlaceParaguayDivisions() : []),
+    [paraguayReveal],
   );
   const strokeCompensation = 1 / Math.sqrt(Math.max(1, camera.scale));
 
@@ -711,14 +737,24 @@ export function BrazilMap() {
       return;
     }
     if (entityId === 'country:ury' && uruguayNeighbor) {
-      // Não prende selectedCountryEntityId como 'country:ury' se o usuário depois pan/zoom pro Brasil:
-      // a câmera centrada no Uruguai já ativa a revelação in-place automaticamente!
       selectCountry(null);
       setCamera(
         computeCountryFocusCamera(uruguayNeighbor.bounds, uruguayNeighbor.centroid, {
           width,
           height,
         }),
+      );
+      return;
+    }
+    if (entityId === 'country:pry' && paraguayNeighbor) {
+      selectCountry(null);
+      setCamera(
+        computeCountryFocusCamera(
+          paraguayNeighbor.bounds,
+          paraguayNeighbor.centroid,
+          { width, height },
+          4.2,
+        ),
       );
     }
   };
@@ -734,13 +770,29 @@ export function BrazilMap() {
           height,
         }),
       );
+      return;
+    }
+    if (entityId === 'country:pry' && paraguayNeighbor) {
+      selectCountry('country:pry');
+      selectDivision(`country:pry:${divisionCode}`);
+      setCamera(
+        computeCountryFocusCamera(
+          paraguayNeighbor.bounds,
+          paraguayNeighbor.centroid,
+          { width, height },
+          4.2,
+        ),
+      );
     }
   };
 
-  const handleDivisionPress = (divisionId: string) => {
+  const handleDivisionPress = (
+    divisionId: string,
+    countryEntityId: 'country:ury' | 'country:pry' = 'country:ury',
+  ) => {
     if (isDragInProgressOrRecent()) return;
-    if (selectedCountryEntityId !== 'country:ury') {
-      selectCountry('country:ury');
+    if (selectedCountryEntityId !== countryEntityId) {
+      selectCountry(countryEntityId);
     }
     selectDivision(divisionId);
   };
@@ -830,7 +882,13 @@ export function BrazilMap() {
                     isHovered={hoveredNeighbor?.id === neighbor.id}
                     isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
                     isAvailable={isAvailable}
-                    revealProgress={neighbor.id === '858' ? uruguayReveal : 0}
+                    revealProgress={
+                      neighbor.id === '858'
+                        ? uruguayReveal
+                        : neighbor.id === '600'
+                          ? paraguayReveal
+                          : 0
+                    }
                     strokeCompensation={strokeCompensation}
                     selectedStateId={selectedStateId}
                     palette={palette}
@@ -841,6 +899,91 @@ export function BrazilMap() {
                 );
               })}
             </G>
+
+            {/* Subdivisões in-place do Paraguai (17 departamentos + Asunción) */}
+            {paraguayReveal > 0 && (
+              <G
+                opacity={paraguayReveal}
+                pointerEvents={paraguayReveal >= 0.35 ? 'auto' : 'none'}
+              >
+                {paraguayInPlaceDivisions.map((div, idx) => {
+                  const isDivSelected = selectedDivisionId === div.id;
+                  const isDivHovered = hoveredDivision?.id === div.id;
+                  const toneKeys = ['norte', 'nordeste', 'centro-oeste', 'sudeste', 'sul'] as const;
+                  const tone = palette.regions[toneKeys[idx % toneKeys.length]];
+                  const webProps =
+                    Platform.OS === 'web'
+                      ? ({
+                          onPointerEnter: () => setHoveredDivision(div),
+                          onPointerLeave: () => setHoveredDivision(null),
+                          style: { cursor: 'pointer' },
+                        } as Record<string, unknown>)
+                      : {};
+
+                  return (
+                    <Path
+                      key={`in-place-py-${div.id}`}
+                      d={div.d}
+                      fill={isDivSelected ? palette.accent.primary : isDivHovered ? tone.hover : tone.fill}
+                      fillOpacity={selectedDivisionId && !isDivSelected ? 0.58 : 1}
+                      stroke={
+                        isDivSelected
+                          ? palette.territory.borderSelected
+                          : isDivHovered
+                            ? palette.territory.borderHover
+                            : palette.territory.border
+                      }
+                      strokeWidth={(isDivSelected ? 1.8 : isDivHovered ? 1.3 : 0.75) * strokeCompensation}
+                      strokeLinejoin="round"
+                      onPress={() => handleDivisionPress(div.id, 'country:pry')}
+                      {...webProps}
+                    />
+                  );
+                })}
+
+                {paraguayInPlaceDivisions
+                  .filter((d) => d.officialCode === 'PY-ASU')
+                  .map((asu) => (
+                    <Circle
+                      key="in-place-asu-hit"
+                      cx={asu.centroid[0]}
+                      cy={asu.centroid[1]}
+                      r={3.5}
+                      fill="transparent"
+                      onPress={() => handleDivisionPress(asu.id, 'country:pry')}
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            onPointerEnter: () => setHoveredDivision(asu),
+                            onPointerLeave: () => setHoveredDivision(null),
+                            style: { cursor: 'pointer' },
+                          } as Record<string, unknown>)
+                        : {})}
+                    />
+                  ))}
+
+                {paraguayReveal >= 0.72 && (
+                  <G pointerEvents="none" opacity={Math.min(1, (paraguayReveal - 0.72) / 0.28)}>
+                    {paraguayInPlaceDivisions.map((div) => {
+                      const isDivSelected = selectedDivisionId === div.id;
+                      const isDivHovered = hoveredDivision?.id === div.id;
+                      return (
+                        <SvgText
+                          key={`in-place-py-lbl-${div.id}`}
+                          x={div.centroid[0]}
+                          y={div.centroid[1] + 1.1}
+                          fill={isDivSelected ? '#FFFFFF' : palette.text.primary}
+                          fontSize={(isDivSelected || isDivHovered ? 3.2 : 2.6) * (camera.scale >= 6 ? 0.92 : 1)}
+                          fontWeight={isDivSelected || isDivHovered ? '800' : '700'}
+                          textAnchor="middle"
+                        >
+                          {div.officialCode.replace('PY-', '')}
+                        </SvgText>
+                      );
+                    })}
+                  </G>
+                )}
+              </G>
+            )}
 
             {/* Subdivisões in-place do Uruguai (Opção A — revelação contínua e reversível no zoom) */}
             {uruguayReveal > 0 && (
@@ -1241,11 +1384,13 @@ export function BrazilMap() {
             {hoveredNeighbor.name}
           </Text>
           <Text style={styles.tooltipSub}>
-            {AVAILABLE_NEIGHBOR_ENTITY_IDS[hoveredNeighbor.id]
+            {hoveredNeighbor.id === '858'
               ? 'EXPLORAR · 19 DEPARTAMENTOS'
-              : hoveredNeighbor.type === 'territory'
-                ? 'TERRITÓRIO · EM BREVE'
-                : 'EM BREVE'}
+              : hoveredNeighbor.id === '600'
+                ? 'EXPLORAR · 17 DEPARTAMENTOS'
+                : hoveredNeighbor.type === 'territory'
+                  ? 'TERRITÓRIO · EM BREVE'
+                  : 'EM BREVE'}
           </Text>
         </Animated.View>
       )}
@@ -1261,7 +1406,11 @@ export function BrazilMap() {
           <Text style={[styles.tooltipText, { color: palette.text.inverse }]}>
             {hoveredDivision.name} ({hoveredDivision.officialCode})
           </Text>
-          <Text style={styles.tooltipSub}>URUGUAI · DEPARTAMENTO</Text>
+          <Text style={styles.tooltipSub}>
+            {hoveredDivision.id.startsWith('country:pry:')
+              ? 'PARAGUAI · DEPARTAMENTO'
+              : 'URUGUAI · DEPARTAMENTO'}
+          </Text>
         </Animated.View>
       )}
       {/* Country Experience (Fase 2 — atlas editorial de 66% à direita / tela cheia no mobile) */}

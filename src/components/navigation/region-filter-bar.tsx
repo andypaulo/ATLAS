@@ -27,13 +27,21 @@ export function RegionFilterBar() {
   const selectRegion = useAtlasStore((s) => s.selectRegion);
   const { palette } = useAtlasTheme();
 
+  const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
   const uruguayBounds = useMemo(
-    () => getProjectedSouthAmericaNeighbors().find((n) => n.id === '858')?.bounds ?? null,
-    [],
+    () => neighbors.find((n) => n.id === '858')?.bounds ?? null,
+    [neighbors],
+  );
+  const paraguayBounds = useMemo(
+    () => neighbors.find((n) => n.id === '600')?.bounds ?? null,
+    [neighbors],
   );
   const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
   const isZoomedOnUruguay = Boolean(
     uruguayBounds && camera.scale >= 1.9 && isPointNearBounds(centerVb, uruguayBounds, 12),
+  );
+  const isZoomedOnParaguay = Boolean(
+    paraguayBounds && camera.scale >= 1.9 && isPointNearBounds(centerVb, paraguayBounds, 12),
   );
 
   // Oculta o filtro regional do Brasil na escala continental, no Country Experience ou ao explorar outro país
@@ -41,6 +49,7 @@ export function RegionFilterBar() {
     activeExperienceEntityId !== null ||
     selectedCountryEntityId !== null ||
     isZoomedOnUruguay ||
+    isZoomedOnParaguay ||
     (!selectedStateId && camera.scale < CONTINENT_SCALE_THRESHOLD)
   ) {
     return null;

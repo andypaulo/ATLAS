@@ -26,11 +26,13 @@ import { getFadeExiting, getPanelEntering } from '@/animations/presets';
 import { useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
+import { PARAGUAY_DIVISIONS } from '@/data/countries/pry/divisions';
 import {
   URUGUAY_CONTESTED_FEATURE_NOTE,
   URUGUAY_DIVISIONS,
 } from '@/data/countries/ury/divisions';
 import { UruguayDivisionsMap } from '@/features/atlas/uruguay-divisions-map';
+import { getInPlaceParaguayDivisions } from '@/features/geography/paraguay-projection';
 import { computePanelAnchor } from '@/features/geography/screen-anchor';
 import { getInPlaceUruguayDivisions } from '@/features/geography/uruguay-projection';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
@@ -77,18 +79,31 @@ export function CountryContextPanel() {
   const [expanded, setExpanded] = useState(false);
   const [scroll, setScroll] = useState<ScrollMetrics>(INITIAL_SCROLL);
 
-  const division = useMemo(
-    () => URUGUAY_DIVISIONS.find((d) => d.id === selectedDivisionId) ?? null,
-    [selectedDivisionId],
-  );
-  const projectedDivision = useMemo(
-    () => getInPlaceUruguayDivisions().find((d) => d.id === selectedDivisionId) ?? null,
-    [selectedDivisionId],
-  );
+  const isUruguay = selectedCountryEntityId === 'country:ury';
+  const isParaguay = selectedCountryEntityId === 'country:pry';
+
+  const division = useMemo(() => {
+    if (isUruguay) return URUGUAY_DIVISIONS.find((d) => d.id === selectedDivisionId) ?? null;
+    if (isParaguay) return PARAGUAY_DIVISIONS.find((d) => d.id === selectedDivisionId) ?? null;
+    return null;
+  }, [isParaguay, isUruguay, selectedDivisionId]);
+
+  const projectedDivision = useMemo(() => {
+    if (isUruguay) {
+      return getInPlaceUruguayDivisions().find((d) => d.id === selectedDivisionId) ?? null;
+    }
+    if (isParaguay) {
+      return getInPlaceParaguayDivisions().find((d) => d.id === selectedDivisionId) ?? null;
+    }
+    return null;
+  }, [isParaguay, isUruguay, selectedDivisionId]);
 
   // Só aparece quando uma divisão administrativa está selecionada.
-  // A visão de país inteiro agora usa o `CountryExperienceShell`.
-  if (selectedCountryEntityId !== 'country:ury' || !division) return null;
+  // A visão de país inteiro usa o `CountryExperienceShell`.
+  if ((!isUruguay && !isParaguay) || !division) return null;
+
+  const countryLabel = isParaguay ? 'PARAGUAI' : 'URUGUAI';
+  const countryEntityId = isParaguay ? 'country:pry' : 'country:ury';
 
   const panelHeight = isWide ? Math.min(height - 170, 520) : expanded ? Math.min(height * 0.62, 460) : 216;
   const anchor =
@@ -127,7 +142,7 @@ export function CountryContextPanel() {
     setScroll((prev) => ({ ...prev, layoutHeight: h }));
   };
 
-  const monogram = division.officialCode.replace('UY-', '');
+  const monogram = division.officialCode.replace(/^(UY|PY)-/, '');
 
   return (
     <Animated.View
@@ -175,20 +190,20 @@ export function CountryContextPanel() {
           </View>
           <View style={styles.titleBlock}>
             <Text style={[styles.eyebrow, { color: palette.accent.primary }]}>
-              URUGUAI · {division.officialCode}
+              {countryLabel} · {division.officialCode}
             </Text>
             <Text style={[styles.title, { color: palette.text.primary }]} numberOfLines={1}>
               {division.name}
             </Text>
             <Text style={[styles.subtitle, { color: palette.text.secondary }]} numberOfLines={1}>
-              Departamento · Capital: {division.capital ?? '—'}
+              {division.nomenclature.charAt(0).toUpperCase() + division.nomenclature.slice(1)} · Capital: {division.capital ?? '—'}
             </Text>
           </View>
           <IconButton
-            accessibilityLabel="Abrir Country Experience do Uruguai"
+            accessibilityLabel={`Abrir Country Experience de ${countryLabel}`}
             onPress={() => {
               selectDivision(null);
-              openCountryExperience('country:ury');
+              openCountryExperience(countryEntityId);
             }}
           >
             <ArrowLeft size={15} color={palette.text.secondary} />
@@ -281,10 +296,12 @@ export function CountryContextPanel() {
               </View>
             )}
 
-            <UruguayDivisionsMap
-              selectedDivisionId={division.id}
-              onSelectDivision={selectDivision}
-            />
+            {isUruguay && (
+              <UruguayDivisionsMap
+                selectedDivisionId={division.id}
+                onSelectDivision={selectDivision}
+              />
+            )}
           </ScrollView>
 
           {/* Gradiente inferior + indicação "Role para descobrir mais" + barra de progresso */}

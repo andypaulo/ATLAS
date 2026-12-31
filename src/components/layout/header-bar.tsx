@@ -56,18 +56,27 @@ export function HeaderBar() {
   const historyLength = useAtlasStore((s) => s.history.length);
   const goBack = useAtlasStore((s) => s.goBack);
   const { palette, isDark, toggleTheme } = useAtlasTheme();
+  const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
   const uruguayBounds = useMemo(
-    () => getProjectedSouthAmericaNeighbors().find((n) => n.id === '858')?.bounds ?? null,
-    [],
+    () => neighbors.find((n) => n.id === '858')?.bounds ?? null,
+    [neighbors],
+  );
+  const paraguayBounds = useMemo(
+    () => neighbors.find((n) => n.id === '600')?.bounds ?? null,
+    [neighbors],
   );
   const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
   const isZoomedOnUruguay = Boolean(
     uruguayBounds && cameraScale >= 1.9 && isPointNearBounds(centerVb, uruguayBounds, 12),
   );
+  const isZoomedOnParaguay = Boolean(
+    paraguayBounds && cameraScale >= 1.9 && isPointNearBounds(centerVb, paraguayBounds, 12),
+  );
   const isContinentView =
     !selectedStateId &&
     !selectedCountryEntityId &&
     !isZoomedOnUruguay &&
+    !isZoomedOnParaguay &&
     cameraScale < CONTINENT_SCALE_THRESHOLD;
   const scaleLabel =
     selectedCountryEntityId === 'country:ury' || isZoomedOnUruguay
@@ -76,9 +85,15 @@ export function HeaderBar() {
         : cameraScale >= URUGUAY_REVEAL_START_SCALE || selectedCountryEntityId === 'country:ury'
           ? 'Uruguai · 19 dep.'
           : 'Uruguai'
-      : isContinentView
-        ? 'América do Sul'
-        : SCALE_LABELS[scale];
+      : selectedCountryEntityId === 'country:pry' || isZoomedOnParaguay
+        ? selectedDivisionId
+          ? `Paraguai · ${selectedDivisionId.replace('country:pry:', '')}`
+          : cameraScale >= URUGUAY_REVEAL_START_SCALE || selectedCountryEntityId === 'country:pry'
+            ? 'Paraguai · 17 dep.'
+            : 'Paraguai'
+        : isContinentView
+          ? 'América do Sul'
+          : SCALE_LABELS[scale];
   const reducedMotion = useReducedMotionPreference();
 
   const iconRotation = useSharedValue(0);

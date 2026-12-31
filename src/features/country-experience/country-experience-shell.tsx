@@ -19,6 +19,14 @@ import {
   BRAZIL_SOURCES,
   BRAZIL_SOURCES_BY_ID,
 } from '@/data/countries/bra/experience';
+import {
+  PARAGUAY_EXPERIENCE,
+} from '@/data/countries/pry/experience';
+import { PARAGUAY_PROFILE } from '@/data/countries/pry/profile';
+import {
+  PARAGUAY_SOURCES,
+  PARAGUAY_SOURCES_BY_ID,
+} from '@/data/countries/pry/sources';
 import { URUGUAY_EXPERIENCE } from '@/data/countries/ury/experience';
 import { URUGUAY_PROFILE } from '@/data/countries/ury/profile';
 import {
@@ -58,6 +66,12 @@ const EXPERIENCE_REGISTRY: Record<string, CountryBundle> = {
     experience: URUGUAY_EXPERIENCE,
     sources: URUGUAY_SOURCES,
     sourcesById: URUGUAY_SOURCES_BY_ID,
+  },
+  'country:pry': {
+    profile: PARAGUAY_PROFILE,
+    experience: PARAGUAY_EXPERIENCE,
+    sources: PARAGUAY_SOURCES,
+    sourcesById: PARAGUAY_SOURCES_BY_ID,
   },
   'country:bra': {
     profile: BRAZIL_PROFILE,
