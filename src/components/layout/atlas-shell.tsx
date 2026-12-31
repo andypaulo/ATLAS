@@ -9,6 +9,7 @@ import { HeaderBar } from '@/components/layout/header-bar';
 import { SearchBar } from '@/components/layout/search-bar';
 import { RegionFilterBar } from '@/components/navigation/region-filter-bar';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
+import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Spacing } from '@/styles/tokens';
 
 interface AtlasShellProps {
@@ -24,6 +25,7 @@ export function AtlasShell({ children }: AtlasShellProps) {
   const { width } = useWindowDimensions();
   const isWide = width >= 900;
   const { palette } = useAtlasTheme();
+  const hasCountryExperience = useAtlasStore((s) => s.activeExperienceEntityId !== null);
 
   return (
     <View style={[styles.root, { backgroundColor: palette.ocean.base }]}>
@@ -45,9 +47,11 @@ export function AtlasShell({ children }: AtlasShellProps) {
           <View style={styles.headerWrap} pointerEvents="box-none">
             <HeaderBar />
           </View>
-          <View style={styles.searchWrap} pointerEvents="box-none">
-            <SearchBar />
-          </View>
+          {!hasCountryExperience && (
+            <View style={styles.searchWrap} pointerEvents="box-none">
+              <SearchBar />
+            </View>
+          )}
         </View>
 
         <View style={styles.bottomRow} pointerEvents="box-none">

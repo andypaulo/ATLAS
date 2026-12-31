@@ -1,7 +1,14 @@
-import { ArrowLeft, BookOpen, Compass, ExternalLink, Info, MapPin, X } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  ChevronsDown,
+  Info,
+  MapPin,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -9,6 +16,9 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -20,472 +30,396 @@ import {
   URUGUAY_CONTESTED_FEATURE_NOTE,
   URUGUAY_DIVISIONS,
 } from '@/data/countries/ury/divisions';
-import { URUGUAY_PROFILE } from '@/data/countries/ury/profile';
-import { URUGUAY_SOURCES_BY_ID } from '@/data/countries/ury/sources';
 import { UruguayDivisionsMap } from '@/features/atlas/uruguay-divisions-map';
+import { computePanelAnchor } from '@/features/geography/screen-anchor';
+import { getInPlaceUruguayDivisions } from '@/features/geography/uruguay-projection';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography } from '@/styles/tokens';
 import { formatAreaKm2, formatDensity, formatPopulation } from '@/utils/format';
 
-type CountryTab = 'overview' | 'history' | 'divisions' | 'sources';
+const WIDE_BREAKPOINT = 900;
+const ANCHORED_PANEL_WIDTH = 340;
 
-const TABS: { id: CountryTab; label: string }[] = [
-  { id: 'overview', label: 'Geral' },
-  { id: 'divisions', label: '19 Dep.' },
-  { id: 'history', label: 'História' },
-  { id: 'sources', label: 'Fontes' },
-];
+interface ScrollMetrics {
+  offsetY: number;
+  layoutHeight: number;
+  contentHeight: number;
+}
+
+const INITIAL_SCROLL: ScrollMetrics = {
+  offsetY: 0,
+  layoutHeight: 0,
+  contentHeight: 0,
+};
 
 /**
- * Painel contextual da Fase 2 (América do Sul) — piloto Uruguai.
- * Separado do `ContextPanel` do Brasil para preservar integralmente o comportamento v1.
+ * Modal contextual padronizado para divisões administrativas da Fase 2 (ex.: departamentos do Uruguai).
+ * Segue exatamente o mesmo contrato visual do `ContextPanel` do Brasil:
+ * - Desktop: ancorado ao lado do território selecionado, seta indicadora, barra de rolagem fina,
+ *   gradiente inferior, "Role para descobrir mais" e indicador de progresso.
+ * - Mobile: bottom sheet compacto expansível por toque.
+ *
+ * O `ContextPanel` do Brasil permanece 100% intacto e separado.
  */
 export function CountryContextPanel() {
   const { width, height } = useWindowDimensions();
-  const isWide = width >= 900;
+  const isWide = width >= WIDE_BREAKPOINT;
   const { palette } = useAtlasTheme();
   const reducedMotion = useReducedMotionPreference();
 
   const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
   const selectedDivisionId = useAtlasStore((s) => s.selectedDivisionId);
-  const selectCountry = useAtlasStore((s) => s.selectCountry);
+  const camera = useAtlasStore((s) => s.camera);
   const selectDivision = useAtlasStore((s) => s.selectDivision);
+  const openCountryExperience = useAtlasStore((s) => s.openCountryExperience);
 
-  const [activeTab, setActiveTab] = useState<CountryTab>('overview');
+  const [expanded, setExpanded] = useState(false);
+  const [scroll, setScroll] = useState<ScrollMetrics>(INITIAL_SCROLL);
 
-  const selectedDivision = useMemo(
+  const division = useMemo(
     () => URUGUAY_DIVISIONS.find((d) => d.id === selectedDivisionId) ?? null,
     [selectedDivisionId],
   );
+  const projectedDivision = useMemo(
+    () => getInPlaceUruguayDivisions().find((d) => d.id === selectedDivisionId) ?? null,
+    [selectedDivisionId],
+  );
 
-  if (selectedCountryEntityId !== 'country:ury') return null;
+  // Só aparece quando uma divisão administrativa está selecionada.
+  // A visão de país inteiro agora usa o `CountryExperienceShell`.
+  if (selectedCountryEntityId !== 'country:ury' || !division) return null;
 
-  const panelMaxHeight = isWide ? Math.min(height - 170, 620) : Math.min(height * 0.62, 460);
+  const panelHeight = isWide ? Math.min(height - 170, 520) : expanded ? Math.min(height * 0.62, 460) : 216;
+  const anchor =
+    isWide && projectedDivision
+      ? computePanelAnchor(
+          // Aproxima um bounds pequeno centrado no centróide do departamento
+          {
+            x: projectedDivision.centroid[0] - 8,
+            y: projectedDivision.centroid[1] - 8,
+            width: 16,
+            height: 16,
+          },
+          projectedDivision.centroid,
+          { width, height },
+          camera,
+          ANCHORED_PANEL_WIDTH,
+          panelHeight,
+        )
+      : null;
+
+  const maxScroll = Math.max(0, scroll.contentHeight - scroll.layoutHeight);
+  const canScroll = maxScroll > 8;
+  const progress = canScroll ? Math.min(1, Math.max(0, scroll.offsetY / maxScroll)) : 1;
+  const showHint = canScroll && scroll.offsetY < 16;
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    setScroll({
+      offsetY: e.nativeEvent.contentOffset.y,
+      layoutHeight: e.nativeEvent.layoutMeasurement.height,
+      contentHeight: e.nativeEvent.contentSize.height,
+    });
+  };
+
+  const handleLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    setScroll((prev) => ({ ...prev, layoutHeight: h }));
+  };
+
+  const monogram = division.officialCode.replace('UY-', '');
 
   return (
     <Animated.View
+      key={division.id}
       entering={getPanelEntering(reducedMotion)}
       exiting={getFadeExiting(reducedMotion)}
       style={[
-        styles.wrapper,
-        isWide ? styles.wrapperDesktop : styles.wrapperMobile,
-        { maxHeight: panelMaxHeight },
+        isWide ? styles.anchoredWrap : styles.mobileWrap,
+        isWide && anchor
+          ? { left: anchor.left, top: anchor.top, width: ANCHORED_PANEL_WIDTH, maxHeight: panelHeight }
+          : { maxHeight: panelHeight },
       ]}
     >
-      <SurfacePanel style={styles.panel}>
-        {/* Cabeçalho fixo */}
-        <View style={[styles.header, { borderBottomColor: palette.surface.border }]}>
-          <View style={styles.headerLeft}>
-            {selectedDivision && (
-              <IconButton
-                accessibilityLabel="Voltar para o Uruguai"
-                onPress={() => selectDivision(null)}
-              >
-                <ArrowLeft size={16} color={palette.text.primary} />
-              </IconButton>
-            )}
-            <View style={styles.titleBlock}>
-              <Text style={[styles.eyebrow, { color: palette.accent.primary }]}>
-                {selectedDivision
-                  ? `URUGUAI · ${selectedDivision.officialCode}`
-                  : 'AMÉRICA DO SUL · PAÍS'}
-              </Text>
-              <Text style={[styles.title, { color: palette.text.primary }]} numberOfLines={1}>
-                {selectedDivision ? selectedDivision.name : URUGUAY_PROFILE.displayName}
-              </Text>
-              <Text style={[styles.subtitle, { color: palette.text.secondary }]} numberOfLines={1}>
-                {selectedDivision
-                  ? `${selectedDivision.nomenclature.charAt(0).toUpperCase() + selectedDivision.nomenclature.slice(1)} · Capital: ${selectedDivision.capital ?? '—'}`
-                  : URUGUAY_PROFILE.officialName}
-              </Text>
-            </View>
-          </View>
+      {isWide && anchor && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.pointer,
+            anchor.side === 'right' ? styles.pointerLeft : styles.pointerRight,
+            {
+              top: anchor.pointerTop,
+              backgroundColor: palette.surface.panel,
+              borderColor: palette.surface.border,
+            },
+          ]}
+        />
+      )}
 
+      <SurfacePanel style={styles.panel}>
+        {!isWide && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={expanded ? 'Recolher painel' : 'Expandir painel'}
+            onPress={() => setExpanded((prev) => !prev)}
+            style={styles.handleWrap}
+          >
+            <View style={[styles.handle, { backgroundColor: palette.surface.handle }]} />
+          </Pressable>
+        )}
+
+        {/* Cabeçalho fixo (padrão visual dos estados brasileiros) */}
+        <View style={[styles.header, { borderBottomColor: palette.surface.border }]}>
+          <View style={[styles.flagBadge, { backgroundColor: palette.accent.primarySoft, borderColor: palette.surface.border }]}>
+            <Text style={[styles.monogramText, { color: palette.accent.primary }]}>{monogram}</Text>
+          </View>
+          <View style={styles.titleBlock}>
+            <Text style={[styles.eyebrow, { color: palette.accent.primary }]}>
+              URUGUAI · {division.officialCode}
+            </Text>
+            <Text style={[styles.title, { color: palette.text.primary }]} numberOfLines={1}>
+              {division.name}
+            </Text>
+            <Text style={[styles.subtitle, { color: palette.text.secondary }]} numberOfLines={1}>
+              Departamento · Capital: {division.capital ?? '—'}
+            </Text>
+          </View>
           <IconButton
-            accessibilityLabel="Fechar painel do Uruguai"
-            onPress={() => selectCountry(null)}
+            accessibilityLabel="Abrir Country Experience do Uruguai"
+            onPress={() => {
+              selectDivision(null);
+              openCountryExperience('country:ury');
+            }}
+          >
+            <ArrowLeft size={15} color={palette.text.secondary} />
+          </IconButton>
+          <IconButton
+            accessibilityLabel="Fechar detalhes do departamento"
+            onPress={() => selectDivision(null)}
           >
             <X size={16} color={palette.text.secondary} />
           </IconButton>
         </View>
 
-        {/* Navegação interna quando na visão do país */}
-        {!selectedDivision && (
-          <View style={[styles.tabRow, { borderBottomColor: palette.surface.border }]}>
-            {TABS.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <Pressable
-                  key={tab.id}
-                  onPress={() => setActiveTab(tab.id)}
-                  style={[
-                    styles.tabBtn,
-                    isActive && {
-                      backgroundColor: palette.accent.primarySoft,
-                      borderColor: palette.accent.primary,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                      { color: isActive ? palette.accent.primary : palette.text.secondary },
-                    ]}
-                  >
-                    {tab.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-
         {/* Corpo rolável */}
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator
-        >
-          {selectedDivision ? (
-            <View style={styles.sectionStack}>
-              <View style={styles.statsGrid}>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>
-                    População ({selectedDivision.population?.referenceYear})
-                  </Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {selectedDivision.population
-                      ? formatPopulation(selectedDivision.population.value)
-                      : '—'}
-                  </Text>
-                </View>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>Área</Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {selectedDivision.areaKm2 ? formatAreaKm2(selectedDivision.areaKm2) : '—'}
-                  </Text>
-                </View>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>Densidade</Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {selectedDivision.population && selectedDivision.areaKm2
-                      ? formatDensity(selectedDivision.population.value, selectedDivision.areaKm2)
-                      : '—'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.textBlock}>
-                <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
-                  Panorama regional
+        <View style={styles.bodyWrap}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator
+            scrollEventThrottle={16}
+            onScroll={handleScroll}
+            onLayout={handleLayout}
+            onContentSizeChange={(_w, h) => setScroll((prev) => ({ ...prev, contentHeight: h }))}
+          >
+            <View style={styles.statsGrid}>
+              <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
+                <Users size={12} color={palette.text.muted} />
+                <Text style={[styles.statLabel, { color: palette.text.muted }]}>
+                  População ({division.population?.referenceYear})
                 </Text>
-                <Text style={[styles.body, { color: palette.text.secondary }]}>
-                  {selectedDivision.regionalSummary}
+                <Text style={[styles.statValue, { color: palette.text.primary }]}>
+                  {division.population ? formatPopulation(division.population.value) : '—'}
                 </Text>
               </View>
+              <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
+                <MapPin size={12} color={palette.text.muted} />
+                <Text style={[styles.statLabel, { color: palette.text.muted }]}>Área</Text>
+                <Text style={[styles.statValue, { color: palette.text.primary }]}>
+                  {division.areaKm2 ? formatAreaKm2(division.areaKm2) : '—'}
+                </Text>
+              </View>
+              <View style={[styles.statCardWide, { backgroundColor: palette.surface.pill }]}>
+                <Text style={[styles.statLabel, { color: palette.text.muted }]}>Densidade</Text>
+                <Text style={[styles.statValue, { color: palette.text.primary }]}>
+                  {division.population && division.areaKm2
+                    ? formatDensity(division.population.value, division.areaKm2)
+                    : '—'}
+                </Text>
+              </View>
+            </View>
 
-              <View style={styles.textBlock}>
+            <View style={styles.textBlock}>
+              <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
+                Panorama regional
+              </Text>
+              <Text style={[styles.body, { color: palette.text.secondary }]}>
+                {division.regionalSummary}
+              </Text>
+            </View>
+
+            <View style={styles.textBlock}>
+              <View style={styles.titleRow}>
+                <Sparkles size={13} color={palette.accent.primary} />
                 <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
                   Curiosidades
                 </Text>
-                {selectedDivision.curiosities.map((item, idx) => (
-                  <View key={idx} style={styles.bulletRow}>
-                    <Info size={13} color={palette.accent.primary} style={styles.bulletIcon} />
-                    <Text style={[styles.body, styles.bulletText, { color: palette.text.secondary }]}>
-                      {item}
-                    </Text>
-                  </View>
-                ))}
               </View>
-
-              {selectedDivision.officialCode === URUGUAY_CONTESTED_FEATURE_NOTE.shapeISO && (
-                <View
-                  style={[
-                    styles.noteCard,
-                    {
-                      backgroundColor: palette.surface.pill,
-                      borderColor: palette.surface.border,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.noteTitle, { color: palette.text.primary }]}>
-                    Nota cartográfica — {URUGUAY_CONTESTED_FEATURE_NOTE.shapeName}
+              {division.curiosities.map((item, idx) => (
+                <View key={idx} style={styles.bulletRow}>
+                  <Info size={12} color={palette.accent.primary} style={styles.bulletIcon} />
+                  <Text style={[styles.body, styles.bulletText, { color: palette.text.secondary }]}>
+                    {item}
                   </Text>
-                  <Text style={[styles.noteBody, { color: palette.text.secondary }]}>
-                    {URUGUAY_CONTESTED_FEATURE_NOTE.note}
+                </View>
+              ))}
+            </View>
+
+            {division.officialCode === URUGUAY_CONTESTED_FEATURE_NOTE.shapeISO && (
+              <View
+                style={[
+                  styles.noteCard,
+                  { backgroundColor: palette.surface.pill, borderColor: palette.surface.border },
+                ]}
+              >
+                <Text style={[styles.noteTitle, { color: palette.text.primary }]}>
+                  Nota cartográfica — {URUGUAY_CONTESTED_FEATURE_NOTE.shapeName}
+                </Text>
+                <Text style={[styles.noteBody, { color: palette.text.secondary }]}>
+                  {URUGUAY_CONTESTED_FEATURE_NOTE.note}
+                </Text>
+              </View>
+            )}
+
+            <UruguayDivisionsMap
+              selectedDivisionId={division.id}
+              onSelectDivision={selectDivision}
+            />
+          </ScrollView>
+
+          {/* Gradiente inferior + indicação "Role para descobrir mais" + barra de progresso */}
+          {canScroll && (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.bottomHint,
+                Platform.OS === 'web'
+                  ? ({
+                      backgroundImage: `linear-gradient(to bottom, rgba(${palette.surface.fadeRgb},0), rgba(${palette.surface.fadeRgb},0.94) 55%)`,
+                    } as Record<string, unknown>)
+                  : null,
+              ]}
+            >
+              {showHint && (
+                <View style={styles.hintRow}>
+                  <ChevronsDown size={13} color={palette.accent.primary} />
+                  <Text style={[styles.hintText, { color: palette.text.secondary }]}>
+                    Role para descobrir mais
                   </Text>
                 </View>
               )}
-
-              <UruguayDivisionsMap
-                selectedDivisionId={selectedDivision.id}
-                onSelectDivision={selectDivision}
-              />
-            </View>
-          ) : activeTab === 'overview' ? (
-            <View style={styles.sectionStack}>
-              <View style={styles.statsGrid}>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>Capital</Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {URUGUAY_PROFILE.capital}
-                  </Text>
-                </View>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>
-                    População ({URUGUAY_PROFILE.population.referenceYear})
-                  </Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {formatPopulation(URUGUAY_PROFILE.population.value)}
-                  </Text>
-                </View>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>Área</Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {formatAreaKm2(URUGUAY_PROFILE.areaKm2)}
-                  </Text>
-                </View>
-                <View style={[styles.statCard, { backgroundColor: palette.surface.pill }]}>
-                  <Text style={[styles.statLabel, { color: palette.text.muted }]}>Moeda</Text>
-                  <Text style={[styles.statValue, { color: palette.text.primary }]}>
-                    {URUGUAY_PROFILE.currency.code}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[styles.body, { color: palette.text.secondary }]}>
-                {URUGUAY_PROFILE.introduction}
-              </Text>
-
-              <UruguayDivisionsMap
-                selectedDivisionId={selectedDivisionId}
-                onSelectDivision={selectDivision}
-              />
-
-              <View style={styles.textBlock}>
-                <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
-                  Cultura e identidade
-                </Text>
-                <Text style={[styles.body, { color: palette.text.secondary }]}>
-                  {URUGUAY_PROFILE.culturalContext}
-                </Text>
-              </View>
-            </View>
-          ) : activeTab === 'divisions' ? (
-            <View style={styles.sectionStack}>
-              <Text style={[styles.body, { color: palette.text.secondary }]}>
-                Selecione um dos {URUGUAY_PROFILE.adminNomenclature.count}{' '}
-                {URUGUAY_PROFILE.adminNomenclature.plural} para consultar dados do Censo 2023 e
-                informações regionais.
-              </Text>
-              {URUGUAY_DIVISIONS.map((div) => (
-                <Pressable
-                  key={div.id}
-                  onPress={() => selectDivision(div.id)}
-                  style={({ pressed }) => [
-                    styles.divisionRow,
+              <View style={[styles.track, { backgroundColor: palette.surface.track }]}>
+                <View
+                  style={[
+                    styles.trackFill,
                     {
-                      backgroundColor: palette.surface.pill,
-                      borderColor: palette.surface.border,
+                      backgroundColor: palette.accent.primary,
+                      width: `${Math.max(12, Math.round(progress * 100))}%`,
                     },
-                    pressed && { opacity: 0.78 },
                   ]}
-                >
-                  <View style={styles.divisionInfo}>
-                    <View style={styles.divisionTitleRow}>
-                      <MapPin size={13} color={palette.accent.primary} />
-                      <Text style={[styles.divisionName, { color: palette.text.primary }]}>
-                        {div.name}
-                      </Text>
-                      <Text style={[styles.divisionCode, { color: palette.text.muted }]}>
-                        {div.officialCode}
-                      </Text>
-                    </View>
-                    <Text style={[styles.divisionMeta, { color: palette.text.secondary }]}>
-                      Capital: {div.capital ?? '—'} ·{' '}
-                      {div.population ? formatPopulation(div.population.value) : '—'} hab.
-                    </Text>
-                  </View>
-                  <Compass size={14} color={palette.text.muted} />
-                </Pressable>
-              ))}
-            </View>
-          ) : activeTab === 'history' ? (
-            <View style={styles.sectionStack}>
-              <View style={styles.textBlock}>
-                <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
-                  Povos originários
-                </Text>
-                <Text style={[styles.body, { color: palette.text.secondary }]}>
-                  {URUGUAY_PROFILE.indigenousHistory}
-                </Text>
+                />
               </View>
-              <View style={styles.textBlock}>
-                <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
-                  Período colonial
-                </Text>
-                <Text style={[styles.body, { color: palette.text.secondary }]}>
-                  {URUGUAY_PROFILE.colonialHistory}
-                </Text>
-              </View>
-              <View style={styles.textBlock}>
-                <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
-                  Independência e Estado
-                </Text>
-                <Text style={[styles.body, { color: palette.text.secondary }]}>
-                  {URUGUAY_PROFILE.independenceOrStatus}
-                </Text>
-              </View>
-              <View style={styles.textBlock}>
-                <Text style={[styles.blockTitle, { color: palette.text.primary }]}>
-                  Linha do tempo
-                </Text>
-                {URUGUAY_PROFILE.periods.map((period) => (
-                  <View
-                    key={period.id}
-                    style={[styles.periodCard, { borderLeftColor: palette.accent.primary }]}
-                  >
-                    <Text style={[styles.periodDate, { color: palette.accent.primary }]}>
-                      {period.dateLabel}
-                    </Text>
-                    <Text style={[styles.periodTitle, { color: palette.text.primary }]}>
-                      {period.title}
-                    </Text>
-                    <Text style={[styles.body, { color: palette.text.secondary }]}>
-                      {period.summary}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          ) : (
-            <View style={styles.sectionStack}>
-              {URUGUAY_PROFILE.sourceIds.map((sourceId) => {
-                const source = URUGUAY_SOURCES_BY_ID[sourceId];
-                if (!source) return null;
-                return (
-                  <Pressable
-                    key={source.id}
-                    onPress={() => {
-                      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-                        window.open(source.url, '_blank', 'noopener,noreferrer');
-                      } else {
-                        void Linking.openURL(source.url);
-                      }
-                    }}
-                    style={({ pressed }) => [
-                      styles.sourceCard,
-                      {
-                        backgroundColor: palette.surface.pill,
-                        borderColor: palette.surface.border,
-                      },
-                      pressed && { opacity: 0.78 },
-                    ]}
-                  >
-                    <View style={styles.sourceHead}>
-                      <BookOpen size={13} color={palette.accent.primary} />
-                      <Text style={[styles.sourceInst, { color: palette.text.primary }]}>
-                        {source.institution}
-                      </Text>
-                      <ExternalLink size={12} color={palette.text.muted} />
-                    </View>
-                    <Text style={[styles.sourceTitle, { color: palette.text.secondary }]}>
-                      {source.title}
-                    </Text>
-                  </Pressable>
-                );
-              })}
             </View>
           )}
-        </ScrollView>
+        </View>
       </SurfacePanel>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  anchoredWrap: {
+    position: 'absolute',
     zIndex: 25,
   },
-  wrapperDesktop: {
-    position: 'absolute',
-    right: Spacing.lg,
-    top: 84,
-    width: 372,
-  },
-  wrapperMobile: {
+  mobileWrap: {
     width: '100%',
     alignSelf: 'center',
+    zIndex: 25,
+  },
+  pointer: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    transform: [{ rotate: '45deg' }],
+    borderWidth: 1,
+    zIndex: 1,
+  },
+  pointerLeft: {
+    left: -6,
+    borderRightWidth: 0,
+    borderTopWidth: 0,
+  },
+  pointerRight: {
+    right: -6,
+    borderLeftWidth: 0,
+    borderBottomWidth: 0,
   },
   panel: {
     overflow: 'hidden',
     maxHeight: '100%',
   },
+  handleWrap: {
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  handle: {
+    width: 38,
+    height: 4,
+    borderRadius: 99,
+  },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
     paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
+    paddingVertical: Spacing.sm + 2,
     borderBottomWidth: 1,
   },
-  headerLeft: {
-    flex: 1,
-    flexDirection: 'row',
+  flagBadge: {
+    width: 38,
+    height: 30,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
     alignItems: 'center',
-    gap: Spacing.sm,
+    justifyContent: 'center',
+  },
+  monogramText: {
+    fontFamily: Typography.fontFamily.sans,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
   titleBlock: {
     flex: 1,
+    minWidth: 0,
   },
   eyebrow: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.9,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
   },
   title: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.lg,
+    fontSize: Typography.size.md,
     fontWeight: '800',
-    marginTop: 1,
   },
   subtitle: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.xs,
-    fontWeight: '500',
-  },
-  tabRow: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
-  },
-  tabText: {
-    fontFamily: Typography.fontFamily.sans,
     fontSize: 11,
-    fontWeight: '700',
+  },
+  bodyWrap: {
+    position: 'relative',
+    flexShrink: 1,
   },
   scroll: {
     flexGrow: 0,
   },
   scrollContent: {
     padding: Spacing.md,
-    paddingBottom: Spacing.lg,
-  },
-  sectionStack: {
+    paddingBottom: 44,
     gap: Spacing.md,
   },
   statsGrid: {
@@ -499,6 +433,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.xs + 2,
     borderRadius: Radii.sm,
+    gap: 2,
+  },
+  statCardWide: {
+    flexBasis: '100%',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 2,
+    borderRadius: Radii.sm,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   statLabel: {
     fontFamily: Typography.fontFamily.sans,
@@ -507,23 +451,27 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.sm,
+    fontSize: Typography.size.xs + 1,
     fontWeight: '700',
-    marginTop: 1,
   },
   textBlock: {
-    gap: 6,
+    gap: 5,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   blockTitle: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.xs,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
   body: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.xs,
+    fontSize: 12.5,
     lineHeight: 18,
   },
   bulletRow: {
@@ -532,7 +480,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bulletIcon: {
-    marginTop: 2,
+    marginTop: 3,
   },
   bulletText: {
     flex: 1,
@@ -553,75 +501,34 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
   },
-  divisionRow: {
+  bottomHint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 18,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: 8,
+    gap: 5,
+  },
+  hintRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
-  },
-  divisionInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  divisionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  divisionName: {
-    fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.xs,
-    fontWeight: '700',
-  },
-  divisionCode: {
-    fontFamily: Typography.fontFamily.sans,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  divisionMeta: {
-    fontFamily: Typography.fontFamily.sans,
-    fontSize: 11,
-  },
-  periodCard: {
-    paddingLeft: Spacing.sm,
-    borderLeftWidth: 2,
-    gap: 2,
-    marginTop: 4,
-  },
-  periodDate: {
-    fontFamily: Typography.fontFamily.sans,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  periodTitle: {
-    fontFamily: Typography.fontFamily.sans,
-    fontSize: Typography.size.xs,
-    fontWeight: '700',
-  },
-  sourceCard: {
-    padding: Spacing.sm,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
+    justifyContent: 'center',
     gap: 4,
   },
-  sourceHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sourceInst: {
-    flex: 1,
+  hintText: {
     fontFamily: Typography.fontFamily.sans,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
   },
-  sourceTitle: {
-    fontFamily: Typography.fontFamily.sans,
-    fontSize: 11,
-    lineHeight: 15,
+  track: {
+    height: 3,
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  trackFill: {
+    height: '100%',
+    borderRadius: 99,
   },
 });

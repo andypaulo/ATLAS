@@ -25,6 +25,8 @@ interface AtlasStore {
   selectedCountryEntityId: string | null;
   /** Divisão administrativa de 1º nível selecionada dentro do país continental. */
   selectedDivisionId: string | null;
+  /** País aberto no Country Experience (experiência editorial de 66% à direita). */
+  activeExperienceEntityId: string | null;
   searchQuery: string;
   camera: CameraState;
   history: NavigationEntry[];
@@ -36,6 +38,8 @@ interface AtlasStore {
   selectRegion: (regionId: string | null) => void;
   selectCountry: (entityId: string | null) => void;
   selectDivision: (divisionId: string | null) => void;
+  openCountryExperience: (entityId: string) => void;
+  closeCountryExperience: () => void;
   setSearchQuery: (query: string) => void;
   setCamera: (patch: Partial<CameraState>) => void;
   zoomBy: (factor: number) => void;
@@ -51,6 +55,7 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
   activeRegionId: null,
   selectedCountryEntityId: null,
   selectedDivisionId: null,
+  activeExperienceEntityId: null,
   searchQuery: '',
   camera: INITIAL_CAMERA,
   history: [],
@@ -65,6 +70,7 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
       selectedStateId: stateId,
       selectedCountryEntityId: stateId ? null : get().selectedCountryEntityId,
       selectedDivisionId: stateId ? null : get().selectedDivisionId,
+      activeExperienceEntityId: stateId ? null : get().activeExperienceEntityId,
       scale: stateId ? 'state' : activeRegionId ? 'region' : 'country',
       history: [...history.slice(-19), entry],
     });
@@ -82,6 +88,7 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
       selectedStateId: null,
       selectedCountryEntityId: null,
       selectedDivisionId: null,
+      activeExperienceEntityId: null,
       scale: regionId ? 'region' : 'country',
       history: [...history.slice(-19), entry],
     });
@@ -98,7 +105,24 @@ export const useAtlasStore = create<AtlasStore>((set, get) => ({
   },
 
   selectDivision: (divisionId) => {
-    set({ selectedDivisionId: divisionId });
+    set({
+      selectedDivisionId: divisionId,
+      activeExperienceEntityId: divisionId ? null : get().activeExperienceEntityId,
+    });
+  },
+
+  openCountryExperience: (entityId) => {
+    set({
+      activeExperienceEntityId: entityId,
+      selectedCountryEntityId: entityId,
+      selectedDivisionId: null,
+      selectedStateId: null,
+      scale: 'continent',
+    });
+  },
+
+  closeCountryExperience: () => {
+    set({ activeExperienceEntityId: null });
   },
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),

@@ -22,6 +22,7 @@ export function RegionFilterBar() {
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
   const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
+  const activeExperienceEntityId = useAtlasStore((s) => s.activeExperienceEntityId);
   const camera = useAtlasStore((s) => s.camera);
   const selectRegion = useAtlasStore((s) => s.selectRegion);
   const { palette } = useAtlasTheme();
@@ -35,8 +36,9 @@ export function RegionFilterBar() {
     uruguayBounds && camera.scale >= 1.65 && isPointNearBounds(centerVb, uruguayBounds, 32),
   );
 
-  // Oculta o filtro regional do Brasil na escala continental ou ao explorar outro país
+  // Oculta o filtro regional do Brasil na escala continental, no Country Experience ou ao explorar outro país
   if (
+    activeExperienceEntityId !== null ||
     selectedCountryEntityId !== null ||
     isZoomedOnUruguay ||
     (!selectedStateId && camera.scale < CONTINENT_SCALE_THRESHOLD)

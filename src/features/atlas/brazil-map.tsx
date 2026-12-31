@@ -34,6 +34,7 @@ import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import { AtmosphereOverlay } from '@/features/atlas/atmosphere-overlay';
+import { CountryExperienceShell } from '@/features/country-experience/country-experience-shell';
 import {
   BRAZIL_VIEWBOX,
   getProjectedBrazilCountry,
@@ -334,6 +335,7 @@ export function BrazilMap() {
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
   const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
   const selectedDivisionId = useAtlasStore((s) => s.selectedDivisionId);
+  const activeExperienceEntityId = useAtlasStore((s) => s.activeExperienceEntityId);
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
@@ -341,6 +343,8 @@ export function BrazilMap() {
   const selectState = useAtlasStore((s) => s.selectState);
   const selectCountry = useAtlasStore((s) => s.selectCountry);
   const selectDivision = useAtlasStore((s) => s.selectDivision);
+  const openCountryExperience = useAtlasStore((s) => s.openCountryExperience);
+  const closeCountryExperience = useAtlasStore((s) => s.closeCountryExperience);
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
   const setCamera = useAtlasStore((s) => s.setCamera);
 
@@ -362,15 +366,15 @@ export function BrazilMap() {
     selectedCountryEntityId === 'country:ury' ||
     (isCenterNearUruguay && camera.scale >= 1.65);
 
-  // Progresso contínuo e reversível de unificação (0 = 27 estados, 1 = célula única do Brasil).
-  // Mantém o Brasil unificado quando o usuário está explorando o Uruguai (evita os 27 estados
-  // saltarem na tela ao dar zoom no Uruguai ou ao dar zoom out com o painel do Uruguai aberto).
+  // Mantém o Brasil unificado quando o usuário está explorando o Uruguai ou no Country Experience
   const baseUnifyProgress = computeUnificationProgress(
     camera.scale,
     selectedStateId !== null,
   );
   const unifyProgress =
-    selectedStateId === null && isExploringUruguay ? 1 : baseUnifyProgress;
+    selectedStateId === null && (isExploringUruguay || activeExperienceEntityId !== null)
+      ? 1
+      : baseUnifyProgress;
   const isContinentView = unifyProgress >= 0.55;
   const statesBorderOpacity = Math.max(0, 1 - unifyProgress * 1.4);
   const statesLabelOpacity = Math.max(0, 1 - unifyProgress * 1.85);
@@ -536,8 +540,8 @@ export function BrazilMap() {
   }, [entranceOpacity, entranceScale, reducedMotion]);
 
   useEffect(() => {
-    // Não sobrescreve a câmera quando o usuário está explorando um país continental (ex.: Uruguai)
-    if (selectedCountryEntityId) return;
+    // Não sobrescreve a câmera quando o usuário está explorando um país continental ou o Country Experience
+    if (selectedCountryEntityId || activeExperienceEntityId) return;
     // Inicia focado no Brasil inteiro; ao selecionar uma UF, aproxima suavemente no estado.
     if (!selectedTerritory) {
       setCamera(brazilOverviewCamera);
@@ -548,7 +552,7 @@ export function BrazilMap() {
       height,
     });
     setCamera(target);
-  }, [brazilOverviewCamera, height, selectedCountryEntityId, selectedTerritory, setCamera, width]);
+  }, [activeExperienceEntityId, brazilOverviewCamera, height, selectedCountryEntityId, selectedTerritory, setCamera, width]);
 
   useEffect(() => {
     if (reducedMotion || dragTracker.active) {
@@ -571,15 +575,19 @@ export function BrazilMap() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       const store = useAtlasStore.getState();
-      if (store.selectedStateId) {
+      if (store.activeExperienceEntityId) {
+        closeCountryExperience();
+      } else if (store.selectedStateId) {
         selectState(null);
+      } else if (store.selectedDivisionId) {
+        selectDivision(null);
       } else if (store.selectedCountryEntityId) {
         selectCountry(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectCountry, selectState]);
+  }, [closeCountryExperience, selectCountry, selectDivision, selectState]);
 
   const animatedCanvasStyle = useAnimatedStyle(() => ({
     opacity: entranceOpacity.value,
@@ -668,17 +676,52 @@ export function BrazilMap() {
 
   const dismissSelection = () => {
     if (isDragInProgressOrRecent()) return;
+    if (activeExperienceEntityId) {
+      closeCountryExperience();
+      return;
+    }
     if (selectedStateId) selectState(null);
-    if (selectedCountryEntityId) selectCountry(null);
+    if (selectedDivisionId) selectDivision(null);
+    else if (selectedCountryEntityId) selectCountry(null);
   };
 
   const handleNeighborPress = (neighbor: ProjectedNeighbor) => {
     if (isDragInProgressOrRecent()) return;
     const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
     if (entityId) {
-      selectCountry(entityId);
+      // Na visão continental (célula única), clicar no país abre o Country Experience (66% à direita).
+      openCountryExperience(entityId);
+    }
+  };
+
+  const handleExploreCountryDivisions = (entityId: string) => {
+    closeCountryExperience();
+    if (entityId === 'country:bra') {
+      selectCountry(null);
+      setCamera(brazilOverviewCamera);
+      return;
+    }
+    if (entityId === 'country:ury' && uruguayNeighbor) {
+      selectCountry('country:ury');
       setCamera(
-        computeCountryFocusCamera(neighbor.bounds, neighbor.centroid, { width, height }),
+        computeCountryFocusCamera(uruguayNeighbor.bounds, uruguayNeighbor.centroid, {
+          width,
+          height,
+        }),
+      );
+    }
+  };
+
+  const handleLocateDivisionFromExperience = (entityId: string, divisionCode: string) => {
+    closeCountryExperience();
+    if (entityId === 'country:ury' && uruguayNeighbor) {
+      selectCountry('country:ury');
+      selectDivision(`country:ury:${divisionCode}`);
+      setCamera(
+        computeCountryFocusCamera(uruguayNeighbor.bounds, uruguayNeighbor.centroid, {
+          width,
+          height,
+        }),
       );
     }
   };
@@ -1114,8 +1157,7 @@ export function BrazilMap() {
                   onPress={() => {
                     if (isDragInProgressOrRecent()) return;
                     setHoveredBrazilCell(false);
-                    if (selectedCountryEntityId) selectCountry(null);
-                    setCamera(brazilOverviewCamera);
+                    openCountryExperience('country:bra');
                   }}
                   {...(Platform.OS === 'web'
                     ? ({
@@ -1211,6 +1253,11 @@ export function BrazilMap() {
           <Text style={styles.tooltipSub}>URUGUAI · DEPARTAMENTO</Text>
         </Animated.View>
       )}
+      {/* Country Experience (Fase 2 — atlas editorial de 66% à direita / tela cheia no mobile) */}
+      <CountryExperienceShell
+        onExploreCountryDivisions={handleExploreCountryDivisions}
+        onLocateDivision={handleLocateDivisionFromExperience}
+      />
     </View>
   );
 }
