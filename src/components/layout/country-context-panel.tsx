@@ -28,7 +28,7 @@ import { useReducedMotionPreference } from '@/animations/tokens';
 import { IconButton } from '@/components/ui/icon-button';
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import {
-  COUNTRY_FLAG_URLS,
+  getDivisionFlagUrl,
   getParaguayAbbreviation,
 } from '@/data/countries/division-display';
 import { PARAGUAY_DIVISIONS } from '@/data/countries/pry/divisions';
@@ -151,7 +151,7 @@ export function CountryContextPanel() {
   const monogram = isParaguay
     ? getParaguayAbbreviation(division.officialCode)
     : division.officialCode.replace('UY-', '');
-  const flagUrl = COUNTRY_FLAG_URLS[countryEntityId];
+  const flagUrl = getDivisionFlagUrl(division.id, countryEntityId);
 
   return (
     <Animated.View

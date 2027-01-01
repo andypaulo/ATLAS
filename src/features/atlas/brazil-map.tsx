@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Platform,
@@ -33,6 +33,7 @@ import { getFadeExiting, getTooltipEntering } from '@/animations/presets';
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
 import {
   COUNTRY_FLAG_URLS,
+  getDivisionFlagUrl,
   getParaguayAbbreviation,
 } from '@/data/countries/division-display';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
@@ -435,10 +436,51 @@ export function BrazilMap() {
     );
   }, [paraguayInPlaceDivisions, selectedDivisionId, uruguayInPlaceDivisions]);
   const selectedDivisionFlagUrl = selectedDivisionObj
-    ? selectedDivisionObj.id.startsWith('country:pry:')
-      ? COUNTRY_FLAG_URLS['country:pry']
-      : COUNTRY_FLAG_URLS['country:ury']
+    ? getDivisionFlagUrl(
+        selectedDivisionObj.id,
+        selectedDivisionObj.id.startsWith('country:pry:') ? 'country:pry' : 'country:ury',
+      )
     : null;
+
+  // País selecionado na escala continental (recebe bandeira animada preenchendo a silhueta)
+  const activeCountryFlagTarget = useMemo(() => {
+    if (selectedStateId || selectedDivisionId) return null;
+    const entityId = activeExperienceEntityId ?? selectedCountryEntityId;
+    if (!entityId) return null;
+    const flagUrl = COUNTRY_FLAG_URLS[entityId];
+    if (!flagUrl) return null;
+    if (entityId === 'country:bra') {
+      return {
+        entityId,
+        flagUrl,
+        d: brazilCountry.d,
+        bounds: brazilCountry.bounds,
+      };
+    }
+    const targetNeighbor =
+      entityId === 'country:ury'
+        ? uruguayNeighbor
+        : entityId === 'country:pry'
+          ? paraguayNeighbor
+          : null;
+    if (!targetNeighbor) return null;
+    return {
+      entityId,
+      flagUrl,
+      d: targetNeighbor.d,
+      bounds: targetNeighbor.bounds,
+    };
+  }, [
+    activeExperienceEntityId,
+    brazilCountry.bounds,
+    brazilCountry.d,
+    paraguayNeighbor,
+    selectedCountryEntityId,
+    selectedDivisionId,
+    selectedStateId,
+    uruguayNeighbor,
+  ]);
+
   const strokeCompensation = 1 / Math.sqrt(Math.max(1, camera.scale));
 
   // Atmosfera sutil de profundidade vinculada continuamente ao progresso de unificação
@@ -591,6 +633,47 @@ export function BrazilMap() {
     }
   }, [divFlagWipe, divTargetH, divTargetW, divTargetX, divTargetY, reducedMotion, selectedDivisionObj]);
 
+  const countryFlagWipe = useSharedValue(0);
+  const countryTargetX = useSharedValue(0);
+  const countryTargetY = useSharedValue(0);
+  const countryTargetW = useSharedValue(0);
+  const countryTargetH = useSharedValue(0);
+
+  useEffect(() => {
+    if (!activeCountryFlagTarget) {
+      countryFlagWipe.value = 0;
+      return;
+    }
+    countryFlagWipe.value = 0;
+    countryTargetX.value = activeCountryFlagTarget.bounds.x;
+    countryTargetY.value = activeCountryFlagTarget.bounds.y;
+    countryTargetW.value = activeCountryFlagTarget.bounds.width;
+    countryTargetH.value = activeCountryFlagTarget.bounds.height;
+    if (reducedMotion) {
+      countryFlagWipe.value = 1;
+    } else {
+      countryFlagWipe.value = withTiming(1, {
+        duration: MotionTokens.duration.slow,
+        easing: MotionTokens.easing.emphasized,
+      });
+    }
+  }, [
+    activeCountryFlagTarget,
+    countryFlagWipe,
+    countryTargetH,
+    countryTargetW,
+    countryTargetX,
+    countryTargetY,
+    reducedMotion,
+  ]);
+
+  const countryFlagWipeProps = useAnimatedProps(() => ({
+    x: countryTargetX.value,
+    y: countryTargetY.value,
+    width: Math.max(0, countryTargetW.value * countryFlagWipe.value),
+    height: Math.max(0, countryTargetH.value),
+  }));
+
   const divFlagWipeProps = useAnimatedProps(() => ({
     x: divTargetX.value,
     y: divTargetY.value,
@@ -618,19 +701,34 @@ export function BrazilMap() {
     entranceScale.value = withSpring(1, MotionTokens.spring.camera);
   }, [entranceOpacity, entranceScale, reducedMotion]);
 
+  const hasInitializedCameraRef = useRef(false);
+  const prevSelectedStateRef = useRef<string | null>(null);
+
   useEffect(() => {
-    // Não sobrescreve a câmera quando o usuário está explorando um país continental ou o Country Experience
-    if (selectedCountryEntityId || activeExperienceEntityId) return;
-    // Inicia focado no Brasil inteiro; ao selecionar uma UF, aproxima suavemente no estado.
-    if (!selectedTerritory) {
+    if (!hasInitializedCameraRef.current) {
+      hasInitializedCameraRef.current = true;
+      prevSelectedStateRef.current = selectedTerritory?.id ?? null;
       setCamera(brazilOverviewCamera);
       return;
     }
-    const target = computeFocusCamera(selectedTerritory.bounds, selectedTerritory.centroid, {
-      width,
-      height,
-    });
-    setCamera(target);
+
+    const prevStateId = prevSelectedStateRef.current;
+    prevSelectedStateRef.current = selectedTerritory?.id ?? null;
+
+    if (selectedTerritory) {
+      const target = computeFocusCamera(selectedTerritory.bounds, selectedTerritory.centroid, {
+        width,
+        height,
+      });
+      setCamera(target);
+      return;
+    }
+
+    // Só retorna para a visão geral do Brasil quando o usuário sai de uma UF brasileira.
+    // Nunca sobrescreve a câmera ao fechar o Country Experience ou dar zoom em UY/PY!
+    if (prevStateId !== null && !selectedCountryEntityId && !activeExperienceEntityId) {
+      setCamera(brazilOverviewCamera);
+    }
   }, [activeExperienceEntityId, brazilOverviewCamera, height, selectedCountryEntityId, selectedTerritory, setCamera, width]);
 
   useEffect(() => {
@@ -656,17 +754,20 @@ export function BrazilMap() {
       const store = useAtlasStore.getState();
       if (store.activeExperienceEntityId) {
         closeCountryExperience();
+        // Volta suavemente para o modo continente em vez de pular de volta ao Brasil
+        setCamera({ scale: 1, translateX: 0, translateY: 0 });
       } else if (store.selectedStateId) {
         selectState(null);
       } else if (store.selectedDivisionId) {
         selectDivision(null);
       } else if (store.selectedCountryEntityId) {
         selectCountry(null);
+        setCamera({ scale: 1, translateX: 0, translateY: 0 });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [closeCountryExperience, selectCountry, selectDivision, selectState]);
+  }, [closeCountryExperience, selectCountry, selectDivision, selectState, setCamera]);
 
   const animatedCanvasStyle = useAnimatedStyle(() => ({
     opacity: entranceOpacity.value,
@@ -864,6 +965,16 @@ export function BrazilMap() {
             accessibilityLabel="Mapa interativo do Brasil com 27 unidades federativas"
           >
             <Defs>
+              {activeCountryFlagTarget && (
+                <>
+                  <ClipPath key={`country-clip-${activeCountryFlagTarget.entityId}`} id="selected-country-flag-clip">
+                    <Path d={activeCountryFlagTarget.d} />
+                  </ClipPath>
+                  <ClipPath id="selected-country-flag-wipe">
+                    <AnimatedRect animatedProps={countryFlagWipeProps} />
+                  </ClipPath>
+                </>
+              )}
               {selectedDivisionObj && (
                 <>
                   <ClipPath key={`div-clip-${selectedDivisionObj.id}`} id="selected-division-flag-clip">
@@ -1207,7 +1318,43 @@ export function BrazilMap() {
                 ))}
             </G>
 
-            {/* Bandeira "pintada" progressivamente dentro da divisão selecionada (UY / PY) */}
+            {/* Bandeira nacional "pintada" progressivamente dentro da silhueta do país selecionado */}
+            {activeCountryFlagTarget &&
+              !(activeCountryFlagTarget.entityId === 'country:ury' && uruguayReveal >= 0.35) &&
+              !(activeCountryFlagTarget.entityId === 'country:pry' && paraguayReveal >= 0.35) && (
+                <G key={`country-flag-layer-${activeCountryFlagTarget.entityId}`} pointerEvents="none">
+                  <G clipPath="url(#selected-country-flag-clip)">
+                    <G clipPath="url(#selected-country-flag-wipe)">
+                      <SvgImage
+                        key={`country-flag-img-${activeCountryFlagTarget.entityId}`}
+                        href={activeCountryFlagTarget.flagUrl}
+                        x={activeCountryFlagTarget.bounds.x}
+                        y={activeCountryFlagTarget.bounds.y}
+                        width={activeCountryFlagTarget.bounds.width}
+                        height={activeCountryFlagTarget.bounds.height}
+                        preserveAspectRatio="xMidYMid slice"
+                      />
+                    </G>
+                  </G>
+                  <Path
+                    d={activeCountryFlagTarget.d}
+                    fill="none"
+                    stroke={palette.accent.primary}
+                    strokeWidth={4.5 * strokeCompensation}
+                    strokeOpacity={isDark ? 0.45 : 0.28}
+                    strokeLinejoin="round"
+                  />
+                  <Path
+                    d={activeCountryFlagTarget.d}
+                    fill="none"
+                    stroke={palette.territory.borderSelected}
+                    strokeWidth={1.6 * strokeCompensation}
+                    strokeLinejoin="round"
+                  />
+                </G>
+              )}
+
+            {/* Bandeira oficial "pintada" progressivamente dentro da divisão selecionada (UY / PY) */}
             {selectedDivisionObj && selectedDivisionFlagUrl && (
               <G key={`div-flag-layer-${selectedDivisionObj.id}`} pointerEvents="none">
                 <G clipPath="url(#selected-division-flag-clip)">
