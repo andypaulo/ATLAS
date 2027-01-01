@@ -1,0 +1,71 @@
+- generic [ref=e9]:
+  - generic [ref=e11]:
+    - generic [ref=e12] [cursor=pointer]
+    - img "Mapa interativo do Brasil com 27 unidades federativas" [ref=e15]:
+      - generic:
+        - generic: OCEANO
+        - generic: ATLÂNTICO
+      - generic [ref=e17]:
+        - generic [ref=e18]: ARGENTINA
+        - generic [ref=e20]: PERU
+        - generic [ref=e22]: COLÔMBIA
+        - generic [ref=e24]: BOLÍVIA
+        - generic [ref=e26]: VENEZUELA
+        - generic [ref=e28]: CHILE
+        - generic [ref=e30]: PARAGUAI
+        - generic [ref=e32]: EQUADOR
+        - generic [ref=e34]: GUIANA
+        - generic [ref=e36]:
+          - generic [ref=e37] [cursor=pointer]
+          - generic: URUGUAI
+        - generic [ref=e38]: SURINAME
+        - generic [ref=e40]: GUIANA FRANCESA
+      - generic:
+        - generic: AM
+        - generic: PA
+        - generic: MT
+        - generic: MG
+        - generic: BA
+        - generic: MS
+        - generic: GO
+        - generic: MA
+        - generic: TO
+        - generic: RS
+        - generic: PI
+        - generic: SP
+        - generic: RO
+        - generic: RR
+        - generic: PR
+        - generic: AC
+        - generic: CE
+        - generic: AP
+        - generic: PE
+        - generic: SC
+        - generic: PB
+        - generic: RN
+        - generic: ES
+        - generic: RJ
+        - generic: AL
+        - generic: SE
+        - generic:
+          - generic: DF
+          - generic: DF
+      - generic [ref=e42]:
+        - generic [ref=e43] [cursor=pointer]
+        - generic:
+          - generic: BRASIL
+          - generic: CLIQUE PARA EXPLORAR
+  - generic:
+    - generic:
+      - generic [ref=e44]:
+        - generic [ref=e45]:
+          - generic [ref=e52]: ATLAS
+          - generic [ref=e53]: América do Sul
+        - button "Ativar modo escuro" [ref=e59] [cursor=pointer]
+      - textbox "Buscar estado ou capital" [ref=e68]:
+        - /placeholder: Buscar estado ou capital...
+    - generic [ref=e69]:
+      - button "Aproximar mapa" [ref=e70] [cursor=pointer]
+      - generic [ref=e72]: 100%
+      - button "Afastar mapa" [ref=e74] [cursor=pointer]
+      - button "Resetar câmera" [ref=e76] [cursor=pointer]
