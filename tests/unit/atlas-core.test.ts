@@ -158,10 +158,10 @@ describe('Store global (useAtlasStore)', () => {
     expect(useAtlasStore.getState().activeRegionId).toBe('sudeste');
   });
 
-  it('limita o zoom entre 0.9 e 6, retorna ao centro no zoom out e reseta a câmera', () => {
+  it('limita o zoom entre 0.9 e 12, retorna ao centro no zoom out e reseta a câmera', () => {
     const store = useAtlasStore.getState();
     store.zoomBy(100);
-    expect(useAtlasStore.getState().camera.scale).toBe(6);
+    expect(useAtlasStore.getState().camera.scale).toBe(12);
 
     // Simula usuário explorando a ponta do mapa e afastando de volta
     store.setCamera({ translateX: 1000, translateY: 800 });

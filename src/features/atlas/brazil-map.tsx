@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Platform,
@@ -31,9 +31,15 @@ import Svg, {
 
 import { getFadeExiting, getTooltipEntering } from '@/animations/presets';
 import { MotionTokens, useReducedMotionPreference } from '@/animations/tokens';
+import {
+  COUNTRY_FLAG_URLS,
+  getDivisionFlagUrl,
+  getParaguayAbbreviation,
+} from '@/data/countries/division-display';
 import { BRAZIL_STATE_FLAGS } from '@/data/states/brazil-flags';
 import { BRAZIL_STATES } from '@/data/states/brazil-states';
 import { AtmosphereOverlay } from '@/features/atlas/atmosphere-overlay';
+import { CountryExperienceShell } from '@/features/country-experience/country-experience-shell';
 import {
   BRAZIL_VIEWBOX,
   getProjectedBrazilCountry,
@@ -44,10 +50,22 @@ import {
 } from '@/features/geography/brazil-projection';
 import {
   computeBrazilOverviewCamera,
+  computeCountryFocusCamera,
+  computeCountryRevealProgress,
   computeFocusCamera,
   computeUnificationProgress,
   computeZoomAtPoint,
+  isPointNearBounds,
+  screenToViewBox,
+  URUGUAY_REVEAL_END_SCALE,
+  URUGUAY_REVEAL_START_SCALE,
 } from '@/features/geography/screen-anchor';
+import { getInPlaceParaguayDivisions } from '@/features/geography/paraguay-projection';
+import {
+  getInPlaceUruguayContested,
+  getInPlaceUruguayDivisions,
+  type ProjectedAdminDivision,
+} from '@/features/geography/uruguay-projection';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography, type AtlasPalette } from '@/styles/tokens';
@@ -70,14 +88,26 @@ const REVEAL_ORDER: Record<string, number> = {
   '152': 11, // Chile
 };
 
+/** Países vizinhos já disponíveis para exploração na Fase 2 (UN M49 -> entityId). */
+const AVAILABLE_NEIGHBOR_ENTITY_IDS: Record<string, string> = {
+  '858': 'country:ury', // Uruguai — piloto Onda 1
+  '600': 'country:pry', // Paraguai — Onda 1
+};
+
 interface NeighborRevealProps {
   neighbor: ProjectedNeighbor;
   isContinentView: boolean;
   isHovered: boolean;
+  isSelected: boolean;
+  isAvailable: boolean;
+  isDimmed?: boolean;
+  revealProgress?: number;
+  strokeCompensation?: number;
   selectedStateId: string | null;
   palette: AtlasPalette;
   reducedMotion: boolean;
   onHover: (n: ProjectedNeighbor | null) => void;
+  onPress?: (n: ProjectedNeighbor) => void;
 }
 
 /**
@@ -89,18 +119,32 @@ function OrganicNeighbor({
   neighbor,
   isContinentView,
   isHovered,
+  isSelected,
+  isAvailable,
+  isDimmed = false,
+  revealProgress = 0,
+  strokeCompensation = 1,
   selectedStateId,
   palette,
   reducedMotion,
   onHover,
+  onPress,
 }: NeighborRevealProps) {
   const order = REVEAL_ORDER[neighbor.id] ?? 6;
   const delayMs = reducedMotion ? 0 : isContinentView ? order * 55 : 0;
   const durMs = reducedMotion ? 0 : isContinentView ? 420 : 260;
 
-  const targetFillOpacity = isContinentView ? 1 : selectedStateId ? 0.65 : 0.92;
-  const targetStrokeOpacity = isContinentView ? 1 : 0.75;
-  const targetLabelOpacity = isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78;
+  const cellFade = Math.max(0, 1 - revealProgress);
+  const dimFillFactor = isDimmed ? 0.38 : 1;
+  const dimStrokeFactor = isDimmed ? 0.42 : 1;
+  const dimLabelFactor = isDimmed ? 0.32 : 1;
+  const targetFillOpacity =
+    (isContinentView ? 1 : selectedStateId ? 0.65 : 0.92) * cellFade * dimFillFactor;
+  const targetStrokeOpacity = (isContinentView ? 1 : 0.75) * cellFade * dimStrokeFactor;
+  const targetLabelOpacity =
+    (isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78) *
+    Math.max(0, 1 - revealProgress * 1.6) *
+    dimLabelFactor;
 
   const [cx, cy] = neighbor.centroid;
   const isTerritory = neighbor.type === 'territory';
@@ -141,7 +185,7 @@ function OrganicNeighbor({
           onPointerEnter: () => onHover(neighbor),
           onPointerLeave: () => onHover(null),
           style: {
-            cursor: 'not-allowed',
+            cursor: isAvailable ? 'pointer' : 'not-allowed',
             transition: `fill-opacity ${durMs}ms ease-out ${delayMs}ms, stroke-opacity ${durMs + 100}ms ease-out ${delayMs}ms, fill 220ms ease-out`,
           },
         } as Record<string, unknown>)
@@ -161,19 +205,40 @@ function OrganicNeighbor({
       <Path
         d={neighbor.d}
         fill={
-          isContinentView
-            ? isHovered
-              ? palette.neighbor.hover
-              : palette.surface.miniRegion
-            : isHovered
-              ? palette.neighbor.hover
-              : palette.neighbor.fill
+          isSelected
+            ? palette.surface.miniRegion
+            : isAvailable && !isDimmed
+              ? isHovered
+                ? palette.regions.sul.hover
+                : palette.regions.sul.fill
+              : isContinentView && !isDimmed
+                ? isHovered
+                  ? palette.neighbor.hover
+                  : palette.surface.miniRegion
+                : isHovered && !isDimmed
+                  ? palette.neighbor.hover
+                  : palette.neighbor.fill
         }
-        fillOpacity={targetFillOpacity}
-        stroke={isContinentView ? palette.territory.borderHover : palette.neighbor.border}
-        strokeOpacity={targetStrokeOpacity}
-        strokeWidth={isContinentView ? 1.05 : 0.9}
+        fillOpacity={
+          (isSelected ? 0.92 : isAvailable ? (isDimmed ? 0.4 : 0.96) : targetFillOpacity) *
+          cellFade
+        }
+        stroke={
+          isSelected
+            ? palette.territory.borderSelected
+            : isAvailable && isHovered && !isDimmed
+              ? palette.territory.borderHover
+              : isContinentView
+                ? palette.territory.borderHover
+                : palette.neighbor.border
+        }
+        strokeOpacity={
+          (isSelected || (isAvailable && !isDimmed) ? 1 : targetStrokeOpacity) * cellFade
+        }
+        strokeWidth={(isSelected ? 1.8 : isContinentView ? 1.05 : 0.9) * strokeCompensation}
         strokeLinejoin="round"
+        pointerEvents={revealProgress >= 0.4 ? 'none' : 'auto'}
+        onPress={isAvailable && onPress && revealProgress < 0.4 ? () => onPress(neighbor) : undefined}
         {...pathWebProps}
       />
       <G opacity={targetLabelOpacity} pointerEvents="none" {...labelWebProps}>
@@ -284,27 +349,152 @@ export function BrazilMap() {
   const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
   const brazilCountry = useMemo(() => getProjectedBrazilCountry(), []);
   const [hoveredNeighbor, setHoveredNeighbor] = useState<ProjectedNeighbor | null>(null);
+  const [hoveredDivision, setHoveredDivision] = useState<ProjectedAdminDivision | null>(null);
   const [hoveredBrazilCell, setHoveredBrazilCell] = useState(false);
 
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
+  const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
+  const selectedDivisionId = useAtlasStore((s) => s.selectedDivisionId);
+  const activeExperienceEntityId = useAtlasStore((s) => s.activeExperienceEntityId);
   const hoveredStateId = useAtlasStore((s) => s.hoveredStateId);
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const camera = useAtlasStore((s) => s.camera);
 
   const selectState = useAtlasStore((s) => s.selectState);
+  const selectCountry = useAtlasStore((s) => s.selectCountry);
+  const selectDivision = useAtlasStore((s) => s.selectDivision);
+  const openCountryExperience = useAtlasStore((s) => s.openCountryExperience);
+  const closeCountryExperience = useAtlasStore((s) => s.closeCountryExperience);
   const setHoveredState = useAtlasStore((s) => s.setHoveredState);
   const setCamera = useAtlasStore((s) => s.setCamera);
 
   const reducedMotion = useReducedMotionPreference();
 
-  // Progresso contínuo e reversível de unificação (0 = 27 estados, 1 = célula única do Brasil)
-  const unifyProgress = computeUnificationProgress(camera.scale, selectedStateId !== null);
+  // Revelação contínua in-place dos 19 departamentos do Uruguai ao dar zoom no país (Opção A)
+  const uruguayNeighbor = useMemo(
+    () => neighbors.find((n) => n.id === '858') ?? null,
+    [neighbors],
+  );
+  const paraguayNeighbor = useMemo(
+    () => neighbors.find((n) => n.id === '600') ?? null,
+    [neighbors],
+  );
+  const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
+  const isCenterNearUruguay = Boolean(
+    uruguayNeighbor && isPointNearBounds(centerVb, uruguayNeighbor.bounds, 12),
+  );
+  const isCenterNearParaguay = Boolean(
+    paraguayNeighbor && isPointNearBounds(centerVb, paraguayNeighbor.bounds, 12),
+  );
+  const isNearUruguay = Boolean(
+    (selectedCountryEntityId === 'country:ury' &&
+      (activeExperienceEntityId === 'country:ury' || selectedDivisionId !== null)) ||
+      isCenterNearUruguay,
+  );
+  const isNearParaguay = Boolean(
+    (selectedCountryEntityId === 'country:pry' &&
+      (activeExperienceEntityId === 'country:pry' || selectedDivisionId !== null)) ||
+      isCenterNearParaguay,
+  );
+  const isExploringUruguay =
+    (selectedCountryEntityId === 'country:ury' &&
+      (activeExperienceEntityId === 'country:ury' || selectedDivisionId !== null)) ||
+    (isCenterNearUruguay && camera.scale >= 1.9);
+  const isExploringParaguay =
+    (selectedCountryEntityId === 'country:pry' &&
+      (activeExperienceEntityId === 'country:pry' || selectedDivisionId !== null)) ||
+    (isCenterNearParaguay && camera.scale >= 1.9);
+
+  // Mantém o Brasil unificado quando o usuário está explorando Uruguai/Paraguai ou no Country Experience
+  const baseUnifyProgress = computeUnificationProgress(
+    camera.scale,
+    selectedStateId !== null,
+  );
+  const unifyProgress =
+    selectedStateId === null &&
+    (isExploringUruguay || isExploringParaguay || activeExperienceEntityId !== null)
+      ? 1
+      : baseUnifyProgress;
   const isContinentView = unifyProgress >= 0.55;
   const statesBorderOpacity = Math.max(0, 1 - unifyProgress * 1.4);
   const statesLabelOpacity = Math.max(0, 1 - unifyProgress * 1.85);
   const unifiedFillOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.12) / 0.72));
   const unifiedBorderOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.25) / 0.65));
   const unifiedLabelOpacity = Math.min(1, Math.max(0, (unifyProgress - 0.55) / 0.45));
+
+  const uruguayReveal = isNearUruguay
+    ? computeCountryRevealProgress(camera.scale, URUGUAY_REVEAL_START_SCALE, URUGUAY_REVEAL_END_SCALE)
+    : 0;
+  const paraguayReveal = isNearParaguay
+    ? computeCountryRevealProgress(camera.scale, URUGUAY_REVEAL_START_SCALE, URUGUAY_REVEAL_END_SCALE)
+    : 0;
+  const uruguayInPlaceDivisions = useMemo(
+    () => (uruguayReveal > 0 ? getInPlaceUruguayDivisions() : []),
+    [uruguayReveal],
+  );
+  const uruguayInPlaceContested = useMemo(
+    () => (uruguayReveal > 0 ? getInPlaceUruguayContested() : null),
+    [uruguayReveal],
+  );
+  const paraguayInPlaceDivisions = useMemo(
+    () => (paraguayReveal > 0 ? getInPlaceParaguayDivisions() : []),
+    [paraguayReveal],
+  );
+  const selectedDivisionObj = useMemo(() => {
+    if (!selectedDivisionId) return null;
+    return (
+      uruguayInPlaceDivisions.find((d) => d.id === selectedDivisionId) ??
+      paraguayInPlaceDivisions.find((d) => d.id === selectedDivisionId) ??
+      null
+    );
+  }, [paraguayInPlaceDivisions, selectedDivisionId, uruguayInPlaceDivisions]);
+  const selectedDivisionFlagUrl = selectedDivisionObj
+    ? getDivisionFlagUrl(
+        selectedDivisionObj.id,
+        selectedDivisionObj.id.startsWith('country:pry:') ? 'country:pry' : 'country:ury',
+      )
+    : null;
+
+  // País selecionado na escala continental (recebe bandeira animada preenchendo a silhueta)
+  const activeCountryFlagTarget = useMemo(() => {
+    if (selectedStateId || selectedDivisionId) return null;
+    const entityId = activeExperienceEntityId ?? selectedCountryEntityId;
+    if (!entityId) return null;
+    const flagUrl = COUNTRY_FLAG_URLS[entityId];
+    if (!flagUrl) return null;
+    if (entityId === 'country:bra') {
+      return {
+        entityId,
+        flagUrl,
+        d: brazilCountry.d,
+        bounds: brazilCountry.bounds,
+      };
+    }
+    const targetNeighbor =
+      entityId === 'country:ury'
+        ? uruguayNeighbor
+        : entityId === 'country:pry'
+          ? paraguayNeighbor
+          : null;
+    if (!targetNeighbor) return null;
+    return {
+      entityId,
+      flagUrl,
+      d: targetNeighbor.d,
+      bounds: targetNeighbor.bounds,
+    };
+  }, [
+    activeExperienceEntityId,
+    brazilCountry.bounds,
+    brazilCountry.d,
+    paraguayNeighbor,
+    selectedCountryEntityId,
+    selectedDivisionId,
+    selectedStateId,
+    uruguayNeighbor,
+  ]);
+
+  const strokeCompensation = 1 / Math.sqrt(Math.max(1, camera.scale));
 
   // Atmosfera sutil de profundidade vinculada continuamente ao progresso de unificação
   const atmosphereProgress = useSharedValue(unifyProgress);
@@ -430,6 +620,80 @@ export function BrazilMap() {
     selectedTerritory,
   ]);
 
+  const divFlagWipe = useSharedValue(0);
+  const divTargetX = useSharedValue(0);
+  const divTargetY = useSharedValue(0);
+  const divTargetW = useSharedValue(0);
+  const divTargetH = useSharedValue(0);
+
+  useEffect(() => {
+    if (!selectedDivisionObj) {
+      divFlagWipe.value = 0;
+      return;
+    }
+    divFlagWipe.value = 0;
+    divTargetX.value = selectedDivisionObj.bounds.x;
+    divTargetY.value = selectedDivisionObj.bounds.y;
+    divTargetW.value = selectedDivisionObj.bounds.width;
+    divTargetH.value = selectedDivisionObj.bounds.height;
+    if (reducedMotion) {
+      divFlagWipe.value = 1;
+    } else {
+      divFlagWipe.value = withTiming(1, {
+        duration: MotionTokens.duration.slow,
+        easing: MotionTokens.easing.emphasized,
+      });
+    }
+  }, [divFlagWipe, divTargetH, divTargetW, divTargetX, divTargetY, reducedMotion, selectedDivisionObj]);
+
+  const countryFlagWipe = useSharedValue(0);
+  const countryTargetX = useSharedValue(0);
+  const countryTargetY = useSharedValue(0);
+  const countryTargetW = useSharedValue(0);
+  const countryTargetH = useSharedValue(0);
+
+  useEffect(() => {
+    if (!activeCountryFlagTarget) {
+      countryFlagWipe.value = 0;
+      return;
+    }
+    countryFlagWipe.value = 0;
+    countryTargetX.value = activeCountryFlagTarget.bounds.x;
+    countryTargetY.value = activeCountryFlagTarget.bounds.y;
+    countryTargetW.value = activeCountryFlagTarget.bounds.width;
+    countryTargetH.value = activeCountryFlagTarget.bounds.height;
+    if (reducedMotion) {
+      countryFlagWipe.value = 1;
+    } else {
+      countryFlagWipe.value = withTiming(1, {
+        duration: MotionTokens.duration.slow,
+        easing: MotionTokens.easing.emphasized,
+      });
+    }
+  }, [
+    activeCountryFlagTarget,
+    countryFlagWipe,
+    countryTargetH,
+    countryTargetW,
+    countryTargetX,
+    countryTargetY,
+    reducedMotion,
+  ]);
+
+  const countryFlagWipeProps = useAnimatedProps(() => ({
+    x: countryTargetX.value,
+    y: countryTargetY.value,
+    width: Math.max(0, countryTargetW.value * countryFlagWipe.value),
+    height: Math.max(0, countryTargetH.value),
+  }));
+
+  const divFlagWipeProps = useAnimatedProps(() => ({
+    x: divTargetX.value,
+    y: divTargetY.value,
+    width: Math.max(0, divTargetW.value * divFlagWipe.value),
+    height: Math.max(0, divTargetH.value),
+  }));
+
   const flagWipeProps = useAnimatedProps(() => ({
     x: flagTargetX.value,
     y: flagTargetY.value,
@@ -450,18 +714,35 @@ export function BrazilMap() {
     entranceScale.value = withSpring(1, MotionTokens.spring.camera);
   }, [entranceOpacity, entranceScale, reducedMotion]);
 
+  const hasInitializedCameraRef = useRef(false);
+  const prevSelectedStateRef = useRef<string | null>(null);
+
   useEffect(() => {
-    // Inicia focado no Brasil inteiro; ao selecionar uma UF, aproxima suavemente no estado.
-    if (!selectedTerritory) {
+    if (!hasInitializedCameraRef.current) {
+      hasInitializedCameraRef.current = true;
+      prevSelectedStateRef.current = selectedTerritory?.id ?? null;
       setCamera(brazilOverviewCamera);
       return;
     }
-    const target = computeFocusCamera(selectedTerritory.bounds, selectedTerritory.centroid, {
-      width,
-      height,
-    });
-    setCamera(target);
-  }, [brazilOverviewCamera, height, selectedTerritory, setCamera, width]);
+
+    const prevStateId = prevSelectedStateRef.current;
+    prevSelectedStateRef.current = selectedTerritory?.id ?? null;
+
+    if (selectedTerritory) {
+      const target = computeFocusCamera(selectedTerritory.bounds, selectedTerritory.centroid, {
+        width,
+        height,
+      });
+      setCamera(target);
+      return;
+    }
+
+    // Só retorna para a visão geral do Brasil quando o usuário sai de uma UF brasileira.
+    // Nunca sobrescreve a câmera ao fechar o Country Experience ou dar zoom em UY/PY!
+    if (prevStateId !== null && !selectedCountryEntityId && !activeExperienceEntityId) {
+      setCamera(brazilOverviewCamera);
+    }
+  }, [activeExperienceEntityId, brazilOverviewCamera, height, selectedCountryEntityId, selectedTerritory, setCamera, width]);
 
   useEffect(() => {
     if (reducedMotion || dragTracker.active) {
@@ -482,13 +763,24 @@ export function BrazilMap() {
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && useAtlasStore.getState().selectedStateId) {
+      if (event.key !== 'Escape') return;
+      const store = useAtlasStore.getState();
+      if (store.activeExperienceEntityId) {
+        closeCountryExperience();
+        // Volta suavemente para o modo continente em vez de pular de volta ao Brasil
+        setCamera({ scale: 1, translateX: 0, translateY: 0 });
+      } else if (store.selectedStateId) {
         selectState(null);
+      } else if (store.selectedDivisionId) {
+        selectDivision(null);
+      } else if (store.selectedCountryEntityId) {
+        selectCountry(null);
+        setCamera({ scale: 1, translateX: 0, translateY: 0 });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectState]);
+  }, [closeCountryExperience, selectCountry, selectDivision, selectState, setCamera]);
 
   const animatedCanvasStyle = useAnimatedStyle(() => ({
     opacity: entranceOpacity.value,
@@ -539,8 +831,14 @@ export function BrazilMap() {
             deltaY: number;
             clientX?: number;
             clientY?: number;
+            target?: EventTarget | null;
             currentTarget?: { getBoundingClientRect?: () => DOMRect };
           }) => {
+            // Não zoomeia o mapa quando o usuário rola dentro do Country Experience
+            if (useAtlasStore.getState().activeExperienceEntityId !== null) return;
+            const target = e.target as { closest?: (sel: string) => Element | null } | null;
+            if (target?.closest?.('[data-atlas-country-experience]')) return;
+
             const isZoomIn = e.deltaY < 0;
             const factor = isZoomIn ? 1.09 : 0.92;
             const current = useAtlasStore.getState().camera;
@@ -577,7 +875,90 @@ export function BrazilMap() {
 
   const dismissSelection = () => {
     if (isDragInProgressOrRecent()) return;
+    if (activeExperienceEntityId) {
+      closeCountryExperience();
+      return;
+    }
     if (selectedStateId) selectState(null);
+    if (selectedDivisionId) selectDivision(null);
+    else if (selectedCountryEntityId) selectCountry(null);
+  };
+
+  const handleNeighborPress = (neighbor: ProjectedNeighbor) => {
+    if (isDragInProgressOrRecent()) return;
+    const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
+    if (entityId) {
+      // Na visão continental (célula única), clicar no país abre o Country Experience (66% à direita).
+      openCountryExperience(entityId);
+    }
+  };
+
+  const handleExploreCountryDivisions = (entityId: string) => {
+    closeCountryExperience();
+    if (entityId === 'country:bra') {
+      selectCountry(null);
+      setCamera(brazilOverviewCamera);
+      return;
+    }
+    if (entityId === 'country:ury' && uruguayNeighbor) {
+      selectCountry(null);
+      setCamera(
+        computeCountryFocusCamera(uruguayNeighbor.bounds, uruguayNeighbor.centroid, {
+          width,
+          height,
+        }),
+      );
+      return;
+    }
+    if (entityId === 'country:pry' && paraguayNeighbor) {
+      selectCountry(null);
+      setCamera(
+        computeCountryFocusCamera(
+          paraguayNeighbor.bounds,
+          paraguayNeighbor.centroid,
+          { width, height },
+          4.2,
+        ),
+      );
+    }
+  };
+
+  const handleLocateDivisionFromExperience = (entityId: string, divisionCode: string) => {
+    closeCountryExperience();
+    if (entityId === 'country:ury' && uruguayNeighbor) {
+      selectCountry('country:ury');
+      selectDivision(`country:ury:${divisionCode}`);
+      setCamera(
+        computeCountryFocusCamera(uruguayNeighbor.bounds, uruguayNeighbor.centroid, {
+          width,
+          height,
+        }),
+      );
+      return;
+    }
+    if (entityId === 'country:pry' && paraguayNeighbor) {
+      selectCountry('country:pry');
+      selectDivision(`country:pry:${divisionCode}`);
+      setCamera(
+        computeCountryFocusCamera(
+          paraguayNeighbor.bounds,
+          paraguayNeighbor.centroid,
+          { width, height },
+          4.2,
+        ),
+      );
+    }
+  };
+
+  const handleDivisionPress = (
+    divisionId: string,
+    countryEntityId: 'country:ury' | 'country:pry' = 'country:ury',
+  ) => {
+    if (isDragInProgressOrRecent()) return;
+    if (selectedCountryEntityId !== countryEntityId) {
+      selectCountry(countryEntityId);
+    }
+    selectDivision(divisionId);
   };
 
   return (
@@ -597,6 +978,26 @@ export function BrazilMap() {
             accessibilityLabel="Mapa interativo do Brasil com 27 unidades federativas"
           >
             <Defs>
+              {activeCountryFlagTarget && (
+                <>
+                  <ClipPath key={`country-clip-${activeCountryFlagTarget.entityId}`} id="selected-country-flag-clip">
+                    <Path d={activeCountryFlagTarget.d} />
+                  </ClipPath>
+                  <ClipPath id="selected-country-flag-wipe">
+                    <AnimatedRect animatedProps={countryFlagWipeProps} />
+                  </ClipPath>
+                </>
+              )}
+              {selectedDivisionObj && (
+                <>
+                  <ClipPath key={`div-clip-${selectedDivisionObj.id}`} id="selected-division-flag-clip">
+                    <Path d={selectedDivisionObj.d} />
+                  </ClipPath>
+                  <ClipPath id="selected-division-flag-wipe">
+                    <AnimatedRect animatedProps={divFlagWipeProps} />
+                  </ClipPath>
+                </>
+              )}
               {selectedTerritory && (
                 <>
                   <ClipPath key={`clip-${selectedTerritory.id}`} id="selected-flag-clip">
@@ -654,22 +1055,237 @@ export function BrazilMap() {
 
             {/* Países vizinhos + Guiana Francesa (revelação orgânica a partir do Brasil) */}
             <G>
-              {neighbors.map((neighbor) => (
-                <OrganicNeighbor
-                  key={`neighbor-${neighbor.id}`}
-                  neighbor={neighbor}
-                  isContinentView={isContinentView}
-                  isHovered={hoveredNeighbor?.id === neighbor.id}
-                  selectedStateId={selectedStateId}
-                  palette={palette}
-                  reducedMotion={reducedMotion}
-                  onHover={setHoveredNeighbor}
-                />
-              ))}
+              {(() => {
+                const focusedCountryId =
+                  uruguayReveal >= 0.35
+                    ? 'country:ury'
+                    : paraguayReveal >= 0.35
+                      ? 'country:pry'
+                      : activeExperienceEntityId ?? selectedCountryEntityId ?? null;
+                return neighbors.map((neighbor) => {
+                  const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
+                  const isAvailable = Boolean(entityId);
+                  const isDimmed = Boolean(focusedCountryId && entityId !== focusedCountryId);
+                  return (
+                    <OrganicNeighbor
+                      key={`neighbor-${neighbor.id}`}
+                      neighbor={neighbor}
+                      isContinentView={isContinentView}
+                      isHovered={hoveredNeighbor?.id === neighbor.id}
+                      isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
+                      isAvailable={isAvailable}
+                      isDimmed={isDimmed}
+                      revealProgress={
+                        neighbor.id === '858'
+                          ? uruguayReveal
+                          : neighbor.id === '600'
+                            ? paraguayReveal
+                            : 0
+                      }
+                      strokeCompensation={strokeCompensation}
+                      selectedStateId={selectedStateId}
+                      palette={palette}
+                      reducedMotion={reducedMotion}
+                      onHover={setHoveredNeighbor}
+                      onPress={handleNeighborPress}
+                    />
+                  );
+                });
+              })()}
             </G>
 
-            {/* 27 territórios independentes (sempre montados: unificam-se progressivamente) */}
-            <G pointerEvents={unifyProgress >= 0.65 ? 'none' : 'auto'}>
+            {/* Subdivisões in-place do Paraguai (17 departamentos + Asunción) */}
+            {paraguayReveal > 0 && (
+              <G
+                opacity={paraguayReveal}
+                pointerEvents={paraguayReveal >= 0.35 ? 'auto' : 'none'}
+              >
+                {paraguayInPlaceDivisions.map((div, idx) => {
+                  const isDivSelected = selectedDivisionId === div.id;
+                  const isDivHovered = hoveredDivision?.id === div.id;
+                  const toneKeys = ['norte', 'nordeste', 'centro-oeste', 'sudeste', 'sul'] as const;
+                  const tone = palette.regions[toneKeys[idx % toneKeys.length]];
+                  const webProps =
+                    Platform.OS === 'web'
+                      ? ({
+                          onPointerEnter: () => setHoveredDivision(div),
+                          onPointerLeave: () => setHoveredDivision(null),
+                          style: { cursor: 'pointer' },
+                        } as Record<string, unknown>)
+                      : {};
+
+                  return (
+                    <Path
+                      key={`in-place-py-${div.id}`}
+                      d={div.d}
+                      fill={isDivSelected ? palette.accent.primary : isDivHovered ? tone.hover : tone.fill}
+                      fillOpacity={selectedDivisionId && !isDivSelected ? 0.58 : 1}
+                      stroke={
+                        isDivSelected
+                          ? palette.territory.borderSelected
+                          : isDivHovered
+                            ? palette.territory.borderHover
+                            : palette.territory.border
+                      }
+                      strokeWidth={(isDivSelected ? 1.8 : isDivHovered ? 1.3 : 0.75) * strokeCompensation}
+                      strokeLinejoin="round"
+                      onPress={() => handleDivisionPress(div.id, 'country:pry')}
+                      {...webProps}
+                    />
+                  );
+                })}
+
+                {paraguayInPlaceDivisions
+                  .filter((d) => d.officialCode === 'PY-ASU')
+                  .map((asu) => (
+                    <Circle
+                      key="in-place-asu-hit"
+                      cx={asu.centroid[0]}
+                      cy={asu.centroid[1]}
+                      r={3.5}
+                      fill="transparent"
+                      onPress={() => handleDivisionPress(asu.id, 'country:pry')}
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            onPointerEnter: () => setHoveredDivision(asu),
+                            onPointerLeave: () => setHoveredDivision(null),
+                            style: { cursor: 'pointer' },
+                          } as Record<string, unknown>)
+                        : {})}
+                    />
+                  ))}
+
+                {paraguayReveal >= 0.72 && (
+                  <G pointerEvents="none" opacity={Math.min(1, (paraguayReveal - 0.72) / 0.28)}>
+                    {paraguayInPlaceDivisions.map((div) => {
+                      const isDivSelected = selectedDivisionId === div.id;
+                      const isDivHovered = hoveredDivision?.id === div.id;
+                      return (
+                        <SvgText
+                          key={`in-place-py-lbl-${div.id}`}
+                          x={div.centroid[0]}
+                          y={div.centroid[1] + 1.1}
+                          fill={isDivSelected ? '#FFFFFF' : palette.text.primary}
+                          stroke={isDivSelected ? '#0F172A' : 'none'}
+                          strokeWidth={isDivSelected ? 0.55 : 0}
+                          fontSize={(isDivSelected || isDivHovered ? 2.8 : 2.3) * (camera.scale >= 6 ? 0.92 : 1)}
+                          fontWeight={isDivSelected || isDivHovered ? '800' : '700'}
+                          textAnchor="middle"
+                        >
+                          {getParaguayAbbreviation(div.officialCode)}
+                        </SvgText>
+                      );
+                    })}
+                  </G>
+                )}
+              </G>
+            )}
+
+            {/* Subdivisões in-place do Uruguai (Opção A — revelação contínua e reversível no zoom) */}
+            {uruguayReveal > 0 && (
+              <G
+                opacity={uruguayReveal}
+                pointerEvents={uruguayReveal >= 0.35 ? 'auto' : 'none'}
+              >
+                {uruguayInPlaceDivisions.map((div, idx) => {
+                  const isDivSelected = selectedDivisionId === div.id;
+                  const isDivHovered = hoveredDivision?.id === div.id;
+                  const toneKeys = ['norte', 'nordeste', 'centro-oeste', 'sudeste', 'sul'] as const;
+                  const tone = palette.regions[toneKeys[idx % toneKeys.length]];
+                  const webProps =
+                    Platform.OS === 'web'
+                      ? ({
+                          onPointerEnter: () => setHoveredDivision(div),
+                          onPointerLeave: () => setHoveredDivision(null),
+                          style: { cursor: 'pointer' },
+                        } as Record<string, unknown>)
+                      : {};
+
+                  return (
+                    <Path
+                      key={`in-place-${div.id}`}
+                      d={div.d}
+                      fill={isDivSelected ? palette.accent.primary : isDivHovered ? tone.hover : tone.fill}
+                      fillOpacity={selectedDivisionId && !isDivSelected ? 0.58 : 1}
+                      stroke={
+                        isDivSelected
+                          ? palette.territory.borderSelected
+                          : isDivHovered
+                            ? palette.territory.borderHover
+                            : palette.territory.border
+                      }
+                      strokeWidth={(isDivSelected ? 1.8 : isDivHovered ? 1.3 : 0.75) * strokeCompensation}
+                      strokeLinejoin="round"
+                      onPress={() => handleDivisionPress(div.id)}
+                      {...webProps}
+                    />
+                  );
+                })}
+
+                {/* Alvo ampliado para Montevidéu (menor departamento do Uruguai) */}
+                {uruguayInPlaceDivisions
+                  .filter((d) => d.officialCode === 'UY-MO')
+                  .map((mvd) => (
+                    <Circle
+                      key="in-place-mvd-hit"
+                      cx={mvd.centroid[0]}
+                      cy={mvd.centroid[1]}
+                      r={3.2}
+                      fill="transparent"
+                      onPress={() => handleDivisionPress(mvd.id)}
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            onPointerEnter: () => setHoveredDivision(mvd),
+                            onPointerLeave: () => setHoveredDivision(null),
+                            style: { cursor: 'pointer' },
+                          } as Record<string, unknown>)
+                        : {})}
+                    />
+                  ))}
+
+                {/* Limite contestado (Rincón de Artigas) — traço discreto e não clicável */}
+                {uruguayInPlaceContested && (
+                  <Path
+                    d={uruguayInPlaceContested.d}
+                    fill={palette.neighbor.fill}
+                    fillOpacity={0.7}
+                    stroke={isDark ? '#FBBF24' : '#B45309'}
+                    strokeWidth={0.9 * strokeCompensation}
+                    strokeDasharray="1.8 1.2"
+                    pointerEvents="none"
+                  />
+                )}
+
+                {/* Siglas dos departamentos aparecem quando o zoom já oferece leitura confortável */}
+                {uruguayReveal >= 0.72 && (
+                  <G pointerEvents="none" opacity={Math.min(1, (uruguayReveal - 0.72) / 0.28)}>
+                    {uruguayInPlaceDivisions.map((div) => {
+                      const isDivSelected = selectedDivisionId === div.id;
+                      const isDivHovered = hoveredDivision?.id === div.id;
+                      return (
+                        <SvgText
+                          key={`in-place-lbl-${div.id}`}
+                          x={div.centroid[0]}
+                          y={div.centroid[1] + 1.1}
+                          fill={isDivSelected ? '#FFFFFF' : palette.text.primary}
+                          fontSize={(isDivSelected || isDivHovered ? 3.2 : 2.6) * (camera.scale >= 6 ? 0.92 : 1)}
+                          fontWeight={isDivSelected || isDivHovered ? '800' : '700'}
+                          textAnchor="middle"
+                        >
+                          {div.officialCode.replace('UY-', '')}
+                        </SvgText>
+                      );
+                    })}
+                  </G>
+                )}
+              </G>
+            )}
+
+            {/* 27 territórios independentes (dissolvem completamente na unificação para não vazar cor sob o Brasil dimmed) */}
+            <G
+              opacity={Math.max(0, 1 - unifyProgress * 1.45)}
+              pointerEvents={unifyProgress >= 0.65 ? 'none' : 'auto'}
+            >
               {territories.map((territory) => {
                 const isHovered = hoveredStateId === territory.id;
                 const isSelected = selectedStateId === territory.id;
@@ -727,6 +1343,40 @@ export function BrazilMap() {
                   />
                 ))}
             </G>
+
+            {/* Bandeira oficial "pintada" progressivamente dentro da divisão selecionada (UY / PY) */}
+            {selectedDivisionObj && selectedDivisionFlagUrl && (
+              <G key={`div-flag-layer-${selectedDivisionObj.id}`} pointerEvents="none">
+                <G clipPath="url(#selected-division-flag-clip)">
+                  <G clipPath="url(#selected-division-flag-wipe)">
+                    <SvgImage
+                      key={`div-flag-img-${selectedDivisionObj.id}`}
+                      href={selectedDivisionFlagUrl}
+                      x={selectedDivisionObj.bounds.x - 0.5}
+                      y={selectedDivisionObj.bounds.y - 0.5}
+                      width={selectedDivisionObj.bounds.width + 1}
+                      height={selectedDivisionObj.bounds.height + 1}
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                  </G>
+                </G>
+                <Path
+                  d={selectedDivisionObj.d}
+                  fill="none"
+                  stroke={palette.accent.primary}
+                  strokeWidth={3.8 * strokeCompensation}
+                  strokeOpacity={isDark ? 0.48 : 0.32}
+                  strokeLinejoin="round"
+                />
+                <Path
+                  d={selectedDivisionObj.d}
+                  fill="none"
+                  stroke={palette.territory.borderSelected}
+                  strokeWidth={1.3 * strokeCompensation}
+                  strokeLinejoin="round"
+                />
+              </G>
+            )}
 
             {/* Bandeira oficial "pintada" progressivamente dentro do contorno do território */}
             {selectedTerritory &&
@@ -872,29 +1522,43 @@ export function BrazilMap() {
             </G>
 
             {/* Camada contínua de unificação do Brasil (cross-fade reversível sobre os 27 estados) */}
-            {unifyProgress > 0 && (
+            {unifyProgress > 0 && (() => {
+              const focusedCountryId =
+                uruguayReveal >= 0.35
+                  ? 'country:ury'
+                  : paraguayReveal >= 0.35
+                    ? 'country:pry'
+                    : activeExperienceEntityId ?? selectedCountryEntityId ?? null;
+              const isBrazilCellDimmed = Boolean(
+                focusedCountryId && focusedCountryId !== 'country:bra',
+              );
+              return (
               <G pointerEvents={unifyProgress >= 0.65 ? 'auto' : 'none'}>
                 <Path
                   key="brazil-continent-cell"
                   d={brazilCountry.d}
                   fill={
-                    hoveredBrazilCell
-                      ? palette.regions.norte.hover
-                      : palette.regions.norte.fill
+                    isBrazilCellDimmed
+                      ? palette.neighbor.fill
+                      : hoveredBrazilCell
+                        ? palette.regions.norte.hover
+                        : palette.regions.norte.fill
                   }
-                  fillOpacity={unifiedFillOpacity}
+                  fillOpacity={unifiedFillOpacity * (isBrazilCellDimmed ? 0.48 : 1)}
                   stroke={
-                    hoveredBrazilCell
+                    hoveredBrazilCell && !isBrazilCellDimmed
                       ? palette.territory.borderSelected
-                      : palette.territory.borderHover
+                      : isBrazilCellDimmed
+                        ? palette.neighbor.border
+                        : palette.territory.borderHover
                   }
-                  strokeOpacity={unifiedBorderOpacity}
-                  strokeWidth={hoveredBrazilCell ? 2.1 : 1.5}
+                  strokeOpacity={unifiedBorderOpacity * (isBrazilCellDimmed ? 0.45 : 1)}
+                  strokeWidth={(hoveredBrazilCell && !isBrazilCellDimmed ? 2.1 : 1.5) * strokeCompensation}
                   strokeLinejoin="round"
                   onPress={() => {
                     if (isDragInProgressOrRecent()) return;
                     setHoveredBrazilCell(false);
-                    setCamera(brazilOverviewCamera);
+                    openCountryExperience('country:bra');
                   }}
                   {...(Platform.OS === 'web'
                     ? ({
@@ -902,12 +1566,12 @@ export function BrazilMap() {
                         onPointerLeave: () => setHoveredBrazilCell(false),
                         style: {
                           cursor: unifyProgress >= 0.65 ? 'pointer' : 'default',
-                          transition: 'fill 180ms ease-out',
+                          transition: 'fill 260ms ease-out, fill-opacity 280ms ease-out, stroke-opacity 280ms ease-out',
                         },
                       } as Record<string, unknown>)
                     : {})}
                 />
-                <G pointerEvents="none" opacity={unifiedLabelOpacity}>
+                <G pointerEvents="none" opacity={unifiedLabelOpacity * (isBrazilCellDimmed ? 0.35 : 1)}>
                   <SvgText
                     x={brazilCountry.centroid[0]}
                     y={brazilCountry.centroid[1] + 5}
@@ -932,7 +1596,44 @@ export function BrazilMap() {
                   </SvgText>
                 </G>
               </G>
-            )}
+              );
+            })()}
+
+            {/* Bandeira nacional "pintada" por cima do país selecionado (Brasil, Uruguai ou Paraguai) */}
+            {activeCountryFlagTarget &&
+              !(activeCountryFlagTarget.entityId === 'country:ury' && uruguayReveal >= 0.35) &&
+              !(activeCountryFlagTarget.entityId === 'country:pry' && paraguayReveal >= 0.35) && (
+                <G key={`country-flag-layer-${activeCountryFlagTarget.entityId}`} pointerEvents="none">
+                  <G clipPath="url(#selected-country-flag-clip)">
+                    <G clipPath="url(#selected-country-flag-wipe)">
+                      <SvgImage
+                        key={`country-flag-img-${activeCountryFlagTarget.entityId}`}
+                        href={activeCountryFlagTarget.flagUrl}
+                        x={activeCountryFlagTarget.bounds.x - 1}
+                        y={activeCountryFlagTarget.bounds.y - 1}
+                        width={activeCountryFlagTarget.bounds.width + 2}
+                        height={activeCountryFlagTarget.bounds.height + 2}
+                        preserveAspectRatio="xMidYMid slice"
+                      />
+                    </G>
+                  </G>
+                  <Path
+                    d={activeCountryFlagTarget.d}
+                    fill="none"
+                    stroke={palette.accent.primary}
+                    strokeWidth={4.5 * strokeCompensation}
+                    strokeOpacity={isDark ? 0.45 : 0.28}
+                    strokeLinejoin="round"
+                  />
+                  <Path
+                    d={activeCountryFlagTarget.d}
+                    fill="none"
+                    stroke={palette.territory.borderSelected}
+                    strokeWidth={1.6 * strokeCompensation}
+                    strokeLinejoin="round"
+                  />
+                </G>
+              )}
           </Svg>
         </Animated.View>
       </GestureDetector>
@@ -956,7 +1657,7 @@ export function BrazilMap() {
       )}
 
       {/* Aviso discreto de indisponibilidade no hover (América do Sul - em breve) */}
-      {hoveredNeighbor && !hoveredTerritory && (
+      {hoveredNeighbor && !hoveredTerritory && !hoveredDivision && (
         <Animated.View
           entering={getTooltipEntering(reducedMotion)}
           exiting={getFadeExiting(reducedMotion)}
@@ -967,10 +1668,40 @@ export function BrazilMap() {
             {hoveredNeighbor.name}
           </Text>
           <Text style={styles.tooltipSub}>
-            {hoveredNeighbor.type === 'territory' ? 'TERRITÓRIO · EM BREVE' : 'EM BREVE'}
+            {hoveredNeighbor.id === '858'
+              ? 'EXPLORAR · 19 DEPARTAMENTOS'
+              : hoveredNeighbor.id === '600'
+                ? 'EXPLORAR · 17 DEPARTAMENTOS'
+                : hoveredNeighbor.type === 'territory'
+                  ? 'TERRITÓRIO · EM BREVE'
+                  : 'EM BREVE'}
           </Text>
         </Animated.View>
       )}
+
+      {/* Identificação no hover dos departamentos do Uruguai (revelação in-place) */}
+      {hoveredDivision && (
+        <Animated.View
+          entering={getTooltipEntering(reducedMotion)}
+          exiting={getFadeExiting(reducedMotion)}
+          style={[styles.tooltip, { backgroundColor: palette.surface.tooltipBg }]}
+          pointerEvents="none"
+        >
+          <Text style={[styles.tooltipText, { color: palette.text.inverse }]}>
+            {hoveredDivision.name} ({hoveredDivision.officialCode})
+          </Text>
+          <Text style={styles.tooltipSub}>
+            {hoveredDivision.id.startsWith('country:pry:')
+              ? 'PARAGUAI · DEPARTAMENTO'
+              : 'URUGUAI · DEPARTAMENTO'}
+          </Text>
+        </Animated.View>
+      )}
+      {/* Country Experience (Fase 2 — atlas editorial de 66% à direita / tela cheia no mobile) */}
+      <CountryExperienceShell
+        onExploreCountryDivisions={handleExploreCountryDivisions}
+        onLocateDivision={handleLocateDivisionFromExperience}
+      />
     </View>
   );
 }

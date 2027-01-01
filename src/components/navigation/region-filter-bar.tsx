@@ -1,8 +1,14 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { SurfacePanel } from '@/components/ui/surface-panel';
 import { BRAZIL_REGIONS } from '@/data/regions/brazil-regions';
-import { CONTINENT_SCALE_THRESHOLD } from '@/features/geography/screen-anchor';
+import { getProjectedSouthAmericaNeighbors } from '@/features/geography/brazil-projection';
+import {
+  CONTINENT_SCALE_THRESHOLD,
+  isPointNearBounds,
+  screenToViewBox,
+} from '@/features/geography/screen-anchor';
 import { useAtlasTheme } from '@/hooks/use-atlas-theme';
 import { useAtlasStore } from '@/stores/useAtlasStore';
 import { Radii, Spacing, Typography } from '@/styles/tokens';
@@ -12,14 +18,40 @@ import { Radii, Spacing, Typography } from '@/styles/tokens';
  * Permite destacar uma região inteira ou voltar para a visão completa.
  */
 export function RegionFilterBar() {
+  const { width, height } = useWindowDimensions();
   const activeRegionId = useAtlasStore((s) => s.activeRegionId);
   const selectedStateId = useAtlasStore((s) => s.selectedStateId);
-  const cameraScale = useAtlasStore((s) => s.camera.scale);
+  const selectedCountryEntityId = useAtlasStore((s) => s.selectedCountryEntityId);
+  const activeExperienceEntityId = useAtlasStore((s) => s.activeExperienceEntityId);
+  const camera = useAtlasStore((s) => s.camera);
   const selectRegion = useAtlasStore((s) => s.selectRegion);
   const { palette } = useAtlasTheme();
 
-  // Na escala continental (América do Sul), oculta o filtro regional do Brasil
-  if (!selectedStateId && cameraScale < CONTINENT_SCALE_THRESHOLD) {
+  const neighbors = useMemo(() => getProjectedSouthAmericaNeighbors(), []);
+  const uruguayBounds = useMemo(
+    () => neighbors.find((n) => n.id === '858')?.bounds ?? null,
+    [neighbors],
+  );
+  const paraguayBounds = useMemo(
+    () => neighbors.find((n) => n.id === '600')?.bounds ?? null,
+    [neighbors],
+  );
+  const centerVb = screenToViewBox(width / 2, height / 2, { width, height }, camera);
+  const isZoomedOnUruguay = Boolean(
+    uruguayBounds && camera.scale >= 1.9 && isPointNearBounds(centerVb, uruguayBounds, 12),
+  );
+  const isZoomedOnParaguay = Boolean(
+    paraguayBounds && camera.scale >= 1.9 && isPointNearBounds(centerVb, paraguayBounds, 12),
+  );
+
+  // Oculta o filtro regional do Brasil na escala continental, no Country Experience ou ao explorar outro país
+  if (
+    activeExperienceEntityId !== null ||
+    selectedCountryEntityId !== null ||
+    isZoomedOnUruguay ||
+    isZoomedOnParaguay ||
+    (!selectedStateId && camera.scale < CONTINENT_SCALE_THRESHOLD)
+  ) {
     return null;
   }
 

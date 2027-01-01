@@ -101,6 +101,7 @@ export interface ProjectedCountrySilhouette {
 let cachedTerritories: ProjectedTerritory[] | null = null;
 let cachedNeighbors: ProjectedNeighbor[] | null = null;
 let cachedBrazilCountry: ProjectedCountrySilhouette | null = null;
+let cachedProjection: ReturnType<typeof geoMercator> | null = null;
 
 function ensureProjection() {
   if (cachedTerritories && cachedNeighbors) return;
@@ -131,6 +132,7 @@ function ensureProjection() {
     ],
     combined,
   );
+  cachedProjection = projection;
   const pathGenerator = geoPath(projection);
 
   const projectedStates = brazilFeatures.reduce<ProjectedTerritory[]>((acc, item) => {
@@ -227,4 +229,13 @@ export function getProjectedSouthAmericaNeighbors(): ProjectedNeighbor[] {
 export function getProjectedBrazilCountry(): ProjectedCountrySilhouette {
   ensureProjection();
   return cachedBrazilCountry!;
+}
+
+/**
+ * Reaproveita a projeção continental unificada para projetar subdivisões ADM1
+ * exatamente sobre o território do país no mapa principal (revelação contínua in-place).
+ */
+export function getSharedGeoPathGenerator() {
+  ensureProjection();
+  return geoPath(cachedProjection!);
 }
