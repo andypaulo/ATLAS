@@ -206,7 +206,7 @@ function OrganicNeighbor({
         d={neighbor.d}
         fill={
           isSelected
-            ? palette.accent.primary
+            ? palette.surface.miniRegion
             : isAvailable && !isDimmed
               ? isHovered
                 ? palette.regions.sul.hover
@@ -1281,8 +1281,11 @@ export function BrazilMap() {
               </G>
             )}
 
-            {/* 27 territórios independentes (sempre montados: unificam-se progressivamente) */}
-            <G pointerEvents={unifyProgress >= 0.65 ? 'none' : 'auto'}>
+            {/* 27 territórios independentes (dissolvem completamente na unificação para não vazar cor sob o Brasil dimmed) */}
+            <G
+              opacity={Math.max(0, 1 - unifyProgress * 1.45)}
+              pointerEvents={unifyProgress >= 0.65 ? 'none' : 'auto'}
+            >
               {territories.map((territory) => {
                 const isHovered = hoveredStateId === territory.id;
                 const isSelected = selectedStateId === territory.id;
@@ -1341,42 +1344,6 @@ export function BrazilMap() {
                 ))}
             </G>
 
-            {/* Bandeira nacional "pintada" progressivamente dentro da silhueta do país selecionado */}
-            {activeCountryFlagTarget &&
-              !(activeCountryFlagTarget.entityId === 'country:ury' && uruguayReveal >= 0.35) &&
-              !(activeCountryFlagTarget.entityId === 'country:pry' && paraguayReveal >= 0.35) && (
-                <G key={`country-flag-layer-${activeCountryFlagTarget.entityId}`} pointerEvents="none">
-                  <G clipPath="url(#selected-country-flag-clip)">
-                    <G clipPath="url(#selected-country-flag-wipe)">
-                      <SvgImage
-                        key={`country-flag-img-${activeCountryFlagTarget.entityId}`}
-                        href={activeCountryFlagTarget.flagUrl}
-                        x={activeCountryFlagTarget.bounds.x}
-                        y={activeCountryFlagTarget.bounds.y}
-                        width={activeCountryFlagTarget.bounds.width}
-                        height={activeCountryFlagTarget.bounds.height}
-                        preserveAspectRatio="xMidYMid slice"
-                      />
-                    </G>
-                  </G>
-                  <Path
-                    d={activeCountryFlagTarget.d}
-                    fill="none"
-                    stroke={palette.accent.primary}
-                    strokeWidth={4.5 * strokeCompensation}
-                    strokeOpacity={isDark ? 0.45 : 0.28}
-                    strokeLinejoin="round"
-                  />
-                  <Path
-                    d={activeCountryFlagTarget.d}
-                    fill="none"
-                    stroke={palette.territory.borderSelected}
-                    strokeWidth={1.6 * strokeCompensation}
-                    strokeLinejoin="round"
-                  />
-                </G>
-              )}
-
             {/* Bandeira oficial "pintada" progressivamente dentro da divisão selecionada (UY / PY) */}
             {selectedDivisionObj && selectedDivisionFlagUrl && (
               <G key={`div-flag-layer-${selectedDivisionObj.id}`} pointerEvents="none">
@@ -1385,10 +1352,10 @@ export function BrazilMap() {
                     <SvgImage
                       key={`div-flag-img-${selectedDivisionObj.id}`}
                       href={selectedDivisionFlagUrl}
-                      x={selectedDivisionObj.bounds.x}
-                      y={selectedDivisionObj.bounds.y}
-                      width={selectedDivisionObj.bounds.width}
-                      height={selectedDivisionObj.bounds.height}
+                      x={selectedDivisionObj.bounds.x - 0.5}
+                      y={selectedDivisionObj.bounds.y - 0.5}
+                      width={selectedDivisionObj.bounds.width + 1}
+                      height={selectedDivisionObj.bounds.height + 1}
                       preserveAspectRatio="xMidYMid slice"
                     />
                   </G>
@@ -1631,6 +1598,42 @@ export function BrazilMap() {
               </G>
               );
             })()}
+
+            {/* Bandeira nacional "pintada" por cima do país selecionado (Brasil, Uruguai ou Paraguai) */}
+            {activeCountryFlagTarget &&
+              !(activeCountryFlagTarget.entityId === 'country:ury' && uruguayReveal >= 0.35) &&
+              !(activeCountryFlagTarget.entityId === 'country:pry' && paraguayReveal >= 0.35) && (
+                <G key={`country-flag-layer-${activeCountryFlagTarget.entityId}`} pointerEvents="none">
+                  <G clipPath="url(#selected-country-flag-clip)">
+                    <G clipPath="url(#selected-country-flag-wipe)">
+                      <SvgImage
+                        key={`country-flag-img-${activeCountryFlagTarget.entityId}`}
+                        href={activeCountryFlagTarget.flagUrl}
+                        x={activeCountryFlagTarget.bounds.x - 1}
+                        y={activeCountryFlagTarget.bounds.y - 1}
+                        width={activeCountryFlagTarget.bounds.width + 2}
+                        height={activeCountryFlagTarget.bounds.height + 2}
+                        preserveAspectRatio="xMidYMid slice"
+                      />
+                    </G>
+                  </G>
+                  <Path
+                    d={activeCountryFlagTarget.d}
+                    fill="none"
+                    stroke={palette.accent.primary}
+                    strokeWidth={4.5 * strokeCompensation}
+                    strokeOpacity={isDark ? 0.45 : 0.28}
+                    strokeLinejoin="round"
+                  />
+                  <Path
+                    d={activeCountryFlagTarget.d}
+                    fill="none"
+                    stroke={palette.territory.borderSelected}
+                    strokeWidth={1.6 * strokeCompensation}
+                    strokeLinejoin="round"
+                  />
+                </G>
+              )}
           </Svg>
         </Animated.View>
       </GestureDetector>
