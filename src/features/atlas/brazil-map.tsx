@@ -100,6 +100,7 @@ interface NeighborRevealProps {
   isHovered: boolean;
   isSelected: boolean;
   isAvailable: boolean;
+  isDimmed?: boolean;
   revealProgress?: number;
   strokeCompensation?: number;
   selectedStateId: string | null;
@@ -120,6 +121,7 @@ function OrganicNeighbor({
   isHovered,
   isSelected,
   isAvailable,
+  isDimmed = false,
   revealProgress = 0,
   strokeCompensation = 1,
   selectedStateId,
@@ -133,10 +135,16 @@ function OrganicNeighbor({
   const durMs = reducedMotion ? 0 : isContinentView ? 420 : 260;
 
   const cellFade = Math.max(0, 1 - revealProgress);
-  const targetFillOpacity = (isContinentView ? 1 : selectedStateId ? 0.65 : 0.92) * cellFade;
-  const targetStrokeOpacity = (isContinentView ? 1 : 0.75) * cellFade;
+  const dimFillFactor = isDimmed ? 0.38 : 1;
+  const dimStrokeFactor = isDimmed ? 0.42 : 1;
+  const dimLabelFactor = isDimmed ? 0.32 : 1;
+  const targetFillOpacity =
+    (isContinentView ? 1 : selectedStateId ? 0.65 : 0.92) * cellFade * dimFillFactor;
+  const targetStrokeOpacity = (isContinentView ? 1 : 0.75) * cellFade * dimStrokeFactor;
   const targetLabelOpacity =
-    (isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78) * Math.max(0, 1 - revealProgress * 1.6);
+    (isContinentView ? 0.95 : selectedStateId ? 0.42 : 0.78) *
+    Math.max(0, 1 - revealProgress * 1.6) *
+    dimLabelFactor;
 
   const [cx, cy] = neighbor.centroid;
   const isTerritory = neighbor.type === 'territory';
@@ -199,29 +207,34 @@ function OrganicNeighbor({
         fill={
           isSelected
             ? palette.accent.primary
-            : isAvailable
+            : isAvailable && !isDimmed
               ? isHovered
                 ? palette.regions.sul.hover
                 : palette.regions.sul.fill
-              : isContinentView
+              : isContinentView && !isDimmed
                 ? isHovered
                   ? palette.neighbor.hover
                   : palette.surface.miniRegion
-                : isHovered
+                : isHovered && !isDimmed
                   ? palette.neighbor.hover
                   : palette.neighbor.fill
         }
-        fillOpacity={(isSelected ? 0.92 : isAvailable ? 0.96 : targetFillOpacity) * cellFade}
+        fillOpacity={
+          (isSelected ? 0.92 : isAvailable ? (isDimmed ? 0.4 : 0.96) : targetFillOpacity) *
+          cellFade
+        }
         stroke={
           isSelected
             ? palette.territory.borderSelected
-            : isAvailable && isHovered
+            : isAvailable && isHovered && !isDimmed
               ? palette.territory.borderHover
               : isContinentView
                 ? palette.territory.borderHover
                 : palette.neighbor.border
         }
-        strokeOpacity={(isSelected || isAvailable ? 1 : targetStrokeOpacity) * cellFade}
+        strokeOpacity={
+          (isSelected || (isAvailable && !isDimmed) ? 1 : targetStrokeOpacity) * cellFade
+        }
         strokeWidth={(isSelected ? 1.8 : isContinentView ? 1.05 : 0.9) * strokeCompensation}
         strokeLinejoin="round"
         pointerEvents={revealProgress >= 0.4 ? 'none' : 'auto'}
@@ -1042,33 +1055,43 @@ export function BrazilMap() {
 
             {/* Países vizinhos + Guiana Francesa (revelação orgânica a partir do Brasil) */}
             <G>
-              {neighbors.map((neighbor) => {
-                const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
-                const isAvailable = Boolean(entityId);
-                return (
-                  <OrganicNeighbor
-                    key={`neighbor-${neighbor.id}`}
-                    neighbor={neighbor}
-                    isContinentView={isContinentView}
-                    isHovered={hoveredNeighbor?.id === neighbor.id}
-                    isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
-                    isAvailable={isAvailable}
-                    revealProgress={
-                      neighbor.id === '858'
-                        ? uruguayReveal
-                        : neighbor.id === '600'
-                          ? paraguayReveal
-                          : 0
-                    }
-                    strokeCompensation={strokeCompensation}
-                    selectedStateId={selectedStateId}
-                    palette={palette}
-                    reducedMotion={reducedMotion}
-                    onHover={setHoveredNeighbor}
-                    onPress={handleNeighborPress}
-                  />
-                );
-              })}
+              {(() => {
+                const focusedCountryId =
+                  uruguayReveal >= 0.35
+                    ? 'country:ury'
+                    : paraguayReveal >= 0.35
+                      ? 'country:pry'
+                      : activeExperienceEntityId ?? selectedCountryEntityId ?? null;
+                return neighbors.map((neighbor) => {
+                  const entityId = AVAILABLE_NEIGHBOR_ENTITY_IDS[neighbor.id];
+                  const isAvailable = Boolean(entityId);
+                  const isDimmed = Boolean(focusedCountryId && entityId !== focusedCountryId);
+                  return (
+                    <OrganicNeighbor
+                      key={`neighbor-${neighbor.id}`}
+                      neighbor={neighbor}
+                      isContinentView={isContinentView}
+                      isHovered={hoveredNeighbor?.id === neighbor.id}
+                      isSelected={Boolean(entityId && selectedCountryEntityId === entityId)}
+                      isAvailable={isAvailable}
+                      isDimmed={isDimmed}
+                      revealProgress={
+                        neighbor.id === '858'
+                          ? uruguayReveal
+                          : neighbor.id === '600'
+                            ? paraguayReveal
+                            : 0
+                      }
+                      strokeCompensation={strokeCompensation}
+                      selectedStateId={selectedStateId}
+                      palette={palette}
+                      reducedMotion={reducedMotion}
+                      onHover={setHoveredNeighbor}
+                      onPress={handleNeighborPress}
+                    />
+                  );
+                });
+              })()}
             </G>
 
             {/* Subdivisões in-place do Paraguai (17 departamentos + Asunción) */}
@@ -1532,24 +1555,38 @@ export function BrazilMap() {
             </G>
 
             {/* Camada contínua de unificação do Brasil (cross-fade reversível sobre os 27 estados) */}
-            {unifyProgress > 0 && (
+            {unifyProgress > 0 && (() => {
+              const focusedCountryId =
+                uruguayReveal >= 0.35
+                  ? 'country:ury'
+                  : paraguayReveal >= 0.35
+                    ? 'country:pry'
+                    : activeExperienceEntityId ?? selectedCountryEntityId ?? null;
+              const isBrazilCellDimmed = Boolean(
+                focusedCountryId && focusedCountryId !== 'country:bra',
+              );
+              return (
               <G pointerEvents={unifyProgress >= 0.65 ? 'auto' : 'none'}>
                 <Path
                   key="brazil-continent-cell"
                   d={brazilCountry.d}
                   fill={
-                    hoveredBrazilCell
-                      ? palette.regions.norte.hover
-                      : palette.regions.norte.fill
+                    isBrazilCellDimmed
+                      ? palette.neighbor.fill
+                      : hoveredBrazilCell
+                        ? palette.regions.norte.hover
+                        : palette.regions.norte.fill
                   }
-                  fillOpacity={unifiedFillOpacity}
+                  fillOpacity={unifiedFillOpacity * (isBrazilCellDimmed ? 0.48 : 1)}
                   stroke={
-                    hoveredBrazilCell
+                    hoveredBrazilCell && !isBrazilCellDimmed
                       ? palette.territory.borderSelected
-                      : palette.territory.borderHover
+                      : isBrazilCellDimmed
+                        ? palette.neighbor.border
+                        : palette.territory.borderHover
                   }
-                  strokeOpacity={unifiedBorderOpacity}
-                  strokeWidth={(hoveredBrazilCell ? 2.1 : 1.5) * strokeCompensation}
+                  strokeOpacity={unifiedBorderOpacity * (isBrazilCellDimmed ? 0.45 : 1)}
+                  strokeWidth={(hoveredBrazilCell && !isBrazilCellDimmed ? 2.1 : 1.5) * strokeCompensation}
                   strokeLinejoin="round"
                   onPress={() => {
                     if (isDragInProgressOrRecent()) return;
@@ -1562,12 +1599,12 @@ export function BrazilMap() {
                         onPointerLeave: () => setHoveredBrazilCell(false),
                         style: {
                           cursor: unifyProgress >= 0.65 ? 'pointer' : 'default',
-                          transition: 'fill 180ms ease-out',
+                          transition: 'fill 260ms ease-out, fill-opacity 280ms ease-out, stroke-opacity 280ms ease-out',
                         },
                       } as Record<string, unknown>)
                     : {})}
                 />
-                <G pointerEvents="none" opacity={unifiedLabelOpacity}>
+                <G pointerEvents="none" opacity={unifiedLabelOpacity * (isBrazilCellDimmed ? 0.35 : 1)}>
                   <SvgText
                     x={brazilCountry.centroid[0]}
                     y={brazilCountry.centroid[1] + 5}
@@ -1592,7 +1629,8 @@ export function BrazilMap() {
                   </SvgText>
                 </G>
               </G>
-            )}
+              );
+            })()}
           </Svg>
         </Animated.View>
       </GestureDetector>
